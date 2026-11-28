@@ -86,7 +86,7 @@ enum AppMetrics {
     static let controlHeight: CGFloat = 30
 }
 
-/// A page: padded, capped in width, scrolling unless drawn for a snapshot.
+/// A page: padded, capped in width and centered, scrolling unless drawn for a snapshot.
 struct AppPage<Content: View>: View {
     let maxWidth: CGFloat
     let scrolls: Bool
@@ -107,7 +107,9 @@ struct AppPage<Content: View>: View {
             .padding(.top, top)
             .padding(.horizontal, AppMetrics.pageSide)
             .padding(.bottom, AppMetrics.pageBottom)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Centered: on a wide window the spare width splits evenly
+            // instead of piling up on the right.
+            .frame(maxWidth: .infinity, alignment: .center)
         if scrolls {
             ScrollView { inner }
         } else {
