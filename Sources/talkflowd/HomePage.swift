@@ -35,7 +35,7 @@ final class DashboardModel: ObservableObject {
     }
 }
 
-/// Home: a greeting, the totals, today against a usual day, the last 30 days
+/// Home: the page title, the totals, today against a usual day, the last 30 days
 /// and the year calendar.
 struct HomePage: View {
     @ObservedObject var window: AppWindowModel
@@ -116,7 +116,7 @@ struct HomePage: View {
 
     private var header: some View {
         HStack {
-            Text(HomeInsights.greeting(hour: Calendar.current.component(.hour, from: Date())))
+            Text("Home")
                 .font(AppFont.pageTitle)
                 .foregroundColor(Palette.ink)
             Spacer()

@@ -1,19 +1,8 @@
 import Foundation
 
-/// The words Home says about your numbers: the greeting, a usual day, and a
+/// The words Home says about your numbers: a usual day, and a
 /// milestone line. Pure values, so --streamtest can check them.
 enum HomeInsights {
-    /// "Good morning" from 5, "Good afternoon" from 12, "Good evening" from 17,
-    /// "Working late" from 22 to 5.
-    static func greeting(hour: Int) -> String {
-        switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<17: return "Good afternoon"
-        case 17..<22: return "Good evening"
-        default: return "Working late"
-        }
-    }
-
     /// The median words of the days with words among the 30 calendar days
     /// before `today` (today excluded); nil with fewer than 3 such days.
     static func usual(days: [(date: Date, words: Int)], today: Date, calendar: Calendar) -> Int? {

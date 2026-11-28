@@ -2720,13 +2720,9 @@ enum StreamSelfTest {
         check(ActivityGrid.levelOpacity == [0.35, 0.55, 0.78, 1.0], "four brand steps above the empty level")
     }
 
-    /// The words Home says (HomeInsights.swift): greeting, usual day, ratio, milestone.
+    /// The words Home says (HomeInsights.swift): usual day, ratio, milestone.
     private static func runHomeInsightsCases() {
-        report("case: Home insights - greeting, usual day, ratio and milestone")
-        for (hour, expected) in [(4, "Working late"), (5, "Good morning"), (11, "Good morning"), (12, "Good afternoon"),
-                                 (16, "Good afternoon"), (17, "Good evening"), (21, "Good evening"), (22, "Working late")] {
-            check(HomeInsights.greeting(hour: hour) == expected, "greeting at \(hour) is \(expected)", HomeInsights.greeting(hour: hour))
-        }
+        report("case: Home insights - usual day, ratio and milestone")
 
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC") ?? .current
