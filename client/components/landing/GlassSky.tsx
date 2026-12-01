@@ -6,7 +6,7 @@
 // cost a full repaint of every visible panel on every scroll frame; here it is
 // a fixed layer (the span's ::before) clipped to the panel's rounded shape, so
 // the compositor only moves the clip while scrolling. See `.glass-sky` in
-// globals.css.
+// globals.css. Scroll lag reported in issue #98.
 export function GlassSky() {
   return <span aria-hidden="true" className="glass-sky" />;
 }
