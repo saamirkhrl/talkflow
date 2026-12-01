@@ -25,7 +25,7 @@ import {
   Video,
 } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppIcon } from "@/components/brand/Logo";
 import { cn } from "@/lib/cn";
 import { BrandLogo } from "./BrandLogo";
@@ -255,8 +255,11 @@ export function NoteTaker() {
   );
 }
 
+// The parts below re-render only when their own props change, not on every
+// scroll frame of the track (the progress lives in NoteTaker's state).
+
 // Record, Write, Ask: a white pill slides to the current step.
-function Steps({ step }: { step: number }) {
+const Steps = memo(function Steps({ step }: { step: number }) {
   return (
     <ol className="relative grid grid-cols-3 rounded-full bg-white/10 p-1 text-[14px] font-medium ring-1 ring-white/20 backdrop-blur-md">
       <span
@@ -285,11 +288,11 @@ function Steps({ step }: { step: number }) {
       ))}
     </ol>
   );
-}
+});
 
 // ---- The call ---------------------------------------------------------------
 
-function MeetWindow({ dim }: { dim: number }) {
+const MeetWindow = memo(function MeetWindow({ dim }: { dim: number }) {
   return (
     <div
       className="absolute inset-0 overflow-hidden rounded-[14px] bg-[#202124] shadow-[0_40px_90px_-30px_rgb(0_0_0/0.7)] ring-1 ring-black/40"
@@ -384,7 +387,7 @@ function MeetWindow({ dim }: { dim: number }) {
       </div>
     </div>
   );
-}
+});
 
 // ---- talkflow ---------------------------------------------------------------
 
@@ -427,7 +430,7 @@ function AppWindow({ children }: { children: ReactNode }) {
   );
 }
 
-function Recording({ writing }: { writing: boolean }) {
+const Recording = memo(function Recording({ writing }: { writing: boolean }) {
   return (
     <div>
       <span className="flex items-center gap-1 text-[16px]">
@@ -477,7 +480,7 @@ function Recording({ writing }: { writing: boolean }) {
       </div>
     </div>
   );
-}
+});
 
 function NoteDetail({ p, askTab }: { p: number; askTab: boolean }) {
   const tabs = ["Summary", "Ask", "Transcript"];
