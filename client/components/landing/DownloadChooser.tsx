@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 import { BUILDS, REPO_URL, type BuildId } from "./content";
 import { InstallCommand } from "./DownloadCta";
+import { GlassSky } from "./GlassSky";
 
 type Arch = "arm" | "x86" | null;
 
@@ -47,6 +48,7 @@ export function DownloadChooser() {
     // At least a screen tall, so the footer's big wordmark waits below the fold instead of peeking up under the choices.
     <main className="min-h-svh px-3 pt-28 pb-20 sm:px-4 sm:pt-32 sm:pb-28">
       <div className="glass mx-auto max-w-[860px] px-[clamp(24px,6vw,72px)] py-[clamp(40px,6vw,72px)]">
+        <GlassSky />
         <h1 className="font-serif text-[clamp(40px,6vw,64px)] leading-[1.02] font-normal tracking-[-0.02em]">
           Download talkflow for Mac
         </h1>

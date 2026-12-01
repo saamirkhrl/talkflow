@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { GlassSky } from "@/components/landing/GlassSky";
 
 // Long-form text styles, scoped to the article so the legal and guide pages
 // need no typography plugin. Headings are sans; only the page title is serif.
@@ -31,6 +32,7 @@ export function LegalPage({ title, lastUpdated, children }: LegalPageProps) {
     <>
       <main className="px-3 pt-28 pb-14 sm:px-4 sm:pt-32 sm:pb-20">
         <article className={`glass mx-auto max-w-[860px] px-[clamp(24px,6vw,80px)] py-[clamp(40px,6vw,72px)] text-[17px] leading-[1.7] text-ink ${PROSE}`}>
+          <GlassSky />
           <h1 className="font-serif text-[40px] font-normal leading-[1.1] tracking-[-0.02em] sm:text-[52px]">
             {title}
           </h1>

@@ -69,15 +69,34 @@
 /* On desktop the scene behind the panels never moves, so instead of blurring
    it live on every scroll frame (the page's biggest GPU cost), the panels
    show a copy blurred ahead of time, pinned to the window exactly where the
-   real scene is. Touch devices keep the live blur: mobile browsers do not
-   reliably pin fixed backgrounds. */
+   real scene is. The copy is a fixed layer (.glass-sky::before, see
+   GlassSky.tsx) clipped to the panel's shape, not a fixed background: Chrome
+   repaints a `background-attachment: fixed` panel on every scroll frame,
+   while a clipped fixed layer only moves on the compositor. Touch devices
+   keep the live blur: mobile browsers do not reliably pin fixed layers. */
+.glass-sky {
+  display: none;
+}
 @media (hover: hover) and (pointer: fine) {
   .glass::before {
-    background:
-      linear-gradient(color-mix(in srgb, #08227a 86%, transparent), color-mix(in srgb, #08227a 86%, transparent)),
-      url("/hero/sky-blur.webp") top center / max(100%, calc(100svh * 1.78)) auto no-repeat fixed;
+    background: color-mix(in srgb, #08227a 86%, transparent);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+  .glass-sky {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    /* Unlike overflow, clip-path also clips fixed descendants. Same radius as .glass. */
+    clip-path: inset(0 round clamp(28px, 4vw, 44px));
+  }
+  .glass-sky::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: url("/hero/sky-blur.webp") top center / max(100%, calc(100svh * 1.78)) auto no-repeat;
   }
 }
 

@@ -12,6 +12,7 @@ import { Prompting } from "@/components/landing/Prompting";
 import { Stats } from "@/components/landing/Stats";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { pageMetadata, SITE_URL } from "@/lib/seo";
+import { GlassSky } from "@/components/landing/GlassSky";
 
 export const metadata: Metadata = pageMetadata({ title: SITE_TITLE, description: SITE_DESCRIPTION, path: "/", absoluteTitle: true });
 
@@ -52,25 +53,32 @@ export default function Home() {
       <LaunchVideo />
       <div className="mx-auto mt-[clamp(72px,10vw,140px)] flex max-w-[1280px] flex-col gap-[clamp(40px,6vw,88px)] px-3 sm:px-4">
         <div className="glass pb-[clamp(48px,6vw,80px)]">
+          <GlassSky />
           <Apps />
         </div>
         <div className="glass">
+          <GlassSky />
           <HowItWorks />
         </div>
         <div className="glass">
+          <GlassSky />
           <NoteTaker />
         </div>
         <div className="glass">
+          <GlassSky />
           <Prompting />
         </div>
         <Privacy />
         <div className="glass">
+          <GlassSky />
           <Stats />
         </div>
         <div className="glass">
+          <GlassSky />
           <Faq />
         </div>
         <div className="glass">
+          <GlassSky />
           <FinalCta />
         </div>
       </div>
