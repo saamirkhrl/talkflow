@@ -109,6 +109,12 @@
   color: #ffffff;
 }
 
+/* Endless loops hold still while their section is off screen
+   (PauseOffscreen.tsx); they resume where they stopped. */
+section[data-offscreen] :is(.animate-rec, .animate-blink, .animate-dot-pulse, [style*="infinite"]) {
+  animation-play-state: paused !important;
+}
+
 @keyframes rec-pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-rec) 50%, transparent); }
   70% { box-shadow: 0 0 0 7px transparent; }

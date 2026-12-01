@@ -54,30 +54,52 @@ const MARGIN = 12;
 const DOCK = { w: 476.5, h: 62 };
 
 // Which scene the page is scrolled to: the track's scroll range is split
-// evenly between the scenes while its sticky stage is pinned.
-function useActiveScene(track: RefObject<HTMLDivElement | null>): number {
+// evenly between the scenes while its sticky stage is pinned. Also reports
+// whether the track is on screen at all: off screen it stops listening to
+// scroll, and the dictation stops typing (its timers re-render a whole app
+// mock several times a second).
+function useActiveScene(track: RefObject<HTMLDivElement | null>): { active: number; onScreen: boolean } {
   const [active, setActive] = useState(0);
+  const [onScreen, setOnScreen] = useState(false);
 
   useEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    let raf = 0;
     const update = () => {
-      const el = track.current;
-      if (!el) return;
+      raf = 0;
       const rect = el.getBoundingClientRect();
       const range = rect.height - innerHeight;
       const progress = range > 0 ? Math.min(Math.max(-rect.top / range, 0), 0.9999) : 0;
       setActive(Math.floor(progress * SCENES.length));
     };
-    const frame = requestAnimationFrame(update);
-    addEventListener("scroll", update, { passive: true });
-    addEventListener("resize", update);
+    const kick = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    const listen = (on: boolean) => {
+      if (on) {
+        addEventListener("scroll", kick, { passive: true });
+        addEventListener("resize", kick);
+        kick();
+      } else {
+        removeEventListener("scroll", kick);
+        removeEventListener("resize", kick);
+      }
+    };
+    const io = new IntersectionObserver(([entry]) => {
+      setOnScreen(entry.isIntersecting);
+      listen(entry.isIntersecting);
+    });
+    io.observe(el);
+    kick();
     return () => {
-      cancelAnimationFrame(frame);
-      removeEventListener("scroll", update);
-      removeEventListener("resize", update);
+      io.disconnect();
+      cancelAnimationFrame(raf);
+      listen(false);
     };
   }, [track]);
 
-  return active;
+  return { active, onScreen };
 }
 
 type Fit = { scale: number; width: number; height: number; win: { w: number; h: number } };
@@ -147,17 +169,20 @@ const PLACE = {
 function SceneView({
   scene,
   place,
+  playing,
   reduced,
   win,
   onPhase,
 }: {
   scene: Scene;
   place: Place;
+  // Active and on screen.
+  playing: boolean;
   reduced: boolean;
   win: { w: number; h: number };
   onPhase: (phase: Phase) => void;
 }) {
-  const d = useDictation(scene.text, place === "active", reduced, scene.sends);
+  const d = useDictation(scene.text, playing, reduced, scene.sends);
   const { Mock } = scene;
 
   useEffect(() => {
@@ -190,7 +215,7 @@ function SceneView({
 export function AppTour() {
   const track = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLElement>(null);
-  const active = useActiveScene(track);
+  const { active, onScreen } = useActiveScene(track);
   const fit = useFit(stage);
   const [phase, setPhase] = useState<Phase>("idle");
   const reduced = useReducedMotion();
@@ -250,6 +275,7 @@ export function AppTour() {
                   key={s.name}
                   scene={s}
                   place={i < active ? "before" : i > active ? "after" : "active"}
+                  playing={i === active && onScreen}
                   reduced={reduced}
                   win={fit.win}
                   onPhase={setPhase}
