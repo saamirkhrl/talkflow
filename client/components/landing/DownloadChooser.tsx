@@ -39,8 +39,7 @@ async function detectArch(): Promise<Arch> {
 }
 
 // The Mac download page: Apple Silicon or Intel, with the chips each is for.
-// /tester reuses it with its own heading.
-export function DownloadChooser({ title = "Download talkflow for Mac" }: { title?: string }) {
+export function DownloadChooser() {
   const [arch, setArch] = useState<Arch>(null);
   const steps = useRef<HTMLDialogElement>(null);
   // The site's smooth scrolling (Lenis) takes every wheel event for the page.
@@ -57,7 +56,7 @@ export function DownloadChooser({ title = "Download talkflow for Mac" }: { title
       <div className="glass mx-auto max-w-[860px] px-[clamp(24px,6vw,72px)] py-[clamp(40px,6vw,72px)]">
         <GlassSky />
         <h1 className="font-serif text-[clamp(40px,6vw,64px)] leading-[1.02] font-normal tracking-[-0.02em]">
-          {title}
+          Download talkflow for Mac
         </h1>
 
         <div className="mt-10 grid gap-4 sm:grid-cols-2">
