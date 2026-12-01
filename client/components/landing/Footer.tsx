@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { GUIDES } from "./content";
 import { Badges } from "./FinalCta";
+import { GlassSky } from "./GlassSky";
 
 export function Footer() {
   return (
     <footer className="overflow-hidden">
       <div className="mx-auto max-w-[1200px] px-gutter pt-10">
         <div className="glass px-[clamp(20px,3vw,36px)] py-8">
+          <GlassSky />
           <nav aria-labelledby="footer-guides">
             <h2 id="footer-guides" className="text-[13px] tracking-[0.01em] text-graphite">
               Guides

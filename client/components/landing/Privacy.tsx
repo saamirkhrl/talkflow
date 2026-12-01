@@ -1,4 +1,5 @@
 import { CloudOff, Cpu, Mic, TextCursorInput, Unlink } from "lucide-react";
+import { GlassSky } from "./GlassSky";
 
 const FACTS: [React.ReactNode, string][] = [
   ["Runs on your Mac", "Whisper recognizes your speech on your own processor."],
@@ -17,6 +18,7 @@ export function Privacy() {
   return (
     <section id="privacy">
       <div className="glass px-gutter py-[clamp(56px,7vw,96px)] text-white">
+        <GlassSky />
         <h2 className="max-w-[13ch] font-serif text-[clamp(40px,6vw,80px)] leading-[0.98] font-normal tracking-[-0.025em]">
           Your voice never leaves your Mac.
         </h2>
