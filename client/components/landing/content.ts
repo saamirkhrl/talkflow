@@ -46,6 +46,14 @@ export const BUILDS: Record<BuildId, { label: string; chips: string[]; asset: st
     asset: "talkflow-macos.dmg",
   },
 };
+// The Windows app is legacy: 0.1.13 was its last release, and it is no longer
+// updated. Its installer is pinned to that release (newer releases are
+// Mac-only, so the latest-release URL would 404). /download/windows serves it.
+export const WINDOWS_LEGACY = {
+  version: "0.1.13",
+  path: "/download/windows",
+  url: `${REPO_URL}/releases/download/v0.1.13/talkflow-windows-x64-setup.exe`,
+};
 export const buildUrl = (id: BuildId) => `${REPO_URL}/releases/latest/download/${BUILDS[id].asset}`;
 
 // What gets dictated into each app in the "Say the whole thought" scroll demo.
@@ -118,7 +126,7 @@ export const FAQ: [question: string, answer: string][] = [
   ],
   [
     "What do I need to run it?",
-    "A Mac with macOS 13 or later (built and tested on Apple silicon). The speech model needs about 190 MB of disk space (another 190 MB if you dictate in German), plus about 575 MB for the optional, more accurate final-pass model. Meeting notes need macOS 14.2 or later.",
+    "A Mac with macOS 13 or later (built and tested on Apple silicon). The speech model needs about 190 MB of disk space (another 190 MB if you dictate in German), plus about 575 MB for the optional, more accurate final-pass model. Meeting notes need macOS 14.2 or later. An older version, 0.1.13, still runs on Windows 10 (version 1809) and 11, but it is no longer updated; it's under Legacy on the download page.",
   ],
 ];
 
