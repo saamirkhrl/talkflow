@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
 import { BrandLogo } from "./BrandLogo";
 import { OS_LOGOS } from "./brand-logos.generated";
-import { INSTALL_SCRIPT_PATH, MAC_BUILD_DETAIL, RELEASES_URL, SHOW_OS_LOGOS, WISPR_FLOW_PRICE } from "./content";
+import { INSTALL_SCRIPT_PATH, MAC_BUILD_DETAIL, RELEASES_URL, SHOW_OS_LOGOS, WISPR_FLOW_PRICE, WINDOWS_LEGACY } from "./content";
 import { LiquidGlass } from "./LiquidGlass";
 import { buttonClass, GLASS_CORAL } from "./primitives";
 import { useVisitor } from "./visitor";
@@ -48,9 +48,10 @@ function PriceCompare() {
   );
 }
 
-// Desktop visitors get the Mac download, which opens the Apple Silicon /
-// Intel page; on a computer that is not a Mac, a plain line under it says
-// talkflow is Mac-only. Under it, the one-line Terminal install and a menu of
+// Macs get the Mac download, which opens the Apple Silicon / Intel page.
+// Windows PCs download the legacy Windows installer, with a line saying it is
+// no longer updated; any other computer gets a line saying talkflow is
+// Mac-only. Under it, the one-line Terminal install and a menu of
 // every build. Phones can't run talkflow, so they get a way to carry the link to a computer
 // instead. Nothing is collected either way. `compare` adds the Wispr Flow
 // price next to the button.
@@ -62,14 +63,28 @@ export function DownloadCta({ align = "center", compare = false }: { align?: "ce
   return (
     <div className={cn("flex flex-col gap-4", align === "center" ? "items-center" : "items-start")}>
       <div className="flex flex-wrap items-center justify-center gap-x-7 gap-y-4">
-        <Link href="/download/mac" className={cn(buttonClass.primary, "h-13 px-7 text-[17px]")}>
-          <LiquidGlass tint={GLASS_CORAL} />
-          {SHOW_OS_LOGOS && <BrandLogo logo={OS_LOGOS.apple} className="size-[18px] -translate-y-px" />}
-          Download for Mac
-        </Link>
+        {os === "windows" ? (
+          // A plain link: the route redirects to the legacy installer, which downloads.
+          <a href={WINDOWS_LEGACY.path} className={cn(buttonClass.primary, "h-13 px-7 text-[17px]")}>
+            <LiquidGlass tint={GLASS_CORAL} />
+            {SHOW_OS_LOGOS && <BrandLogo logo={OS_LOGOS.windows} className="size-[18px] -translate-y-px" />}
+            Download for Windows
+          </a>
+        ) : (
+          <Link href="/download/mac" className={cn(buttonClass.primary, "h-13 px-7 text-[17px]")}>
+            <LiquidGlass tint={GLASS_CORAL} />
+            {SHOW_OS_LOGOS && <BrandLogo logo={OS_LOGOS.apple} className="size-[18px] -translate-y-px" />}
+            Download for Mac
+          </Link>
+        )}
         {compare && <PriceCompare />}
       </div>
-      {os !== "mac" && <p className="text-[15px] text-graphite">talkflow is Mac-only.</p>}
+      {os === "windows" && (
+        <p className="text-[15px] text-graphite">
+          Legacy version {WINDOWS_LEGACY.version}: it still works, but it isn&apos;t updated anymore.
+        </p>
+      )}
+      {os === "other" && <p className="text-[15px] text-graphite">talkflow is Mac-only.</p>}
       <InstallCommand />
     </div>
   );
@@ -164,6 +179,18 @@ function OtherBuilds() {
             </span>
             <Download size={16} aria-hidden="true" className="ml-auto text-graphite" />
           </Link>
+          {/* A plain link: the route redirects to the legacy installer. */}
+          <a role="menuitem" href={WINDOWS_LEGACY.path} onClick={() => setOpen(false)} className={menuItem}>
+            {SHOW_OS_LOGOS && <BrandLogo logo={OS_LOGOS.windows} className="size-4 flex-none" />}
+            <span className="flex flex-col">
+              <span className="flex items-center gap-2 text-[15px] text-ink">
+                Windows
+                <span className="rounded-full border border-line px-2 py-px text-[11px] text-graphite">Legacy</span>
+              </span>
+              <span className="text-[12px] text-graphite">{WINDOWS_LEGACY.version}, no longer updated</span>
+            </span>
+            <Download size={16} aria-hidden="true" className="ml-auto text-graphite" />
+          </a>
           <a role="menuitem" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)} className={cn(menuItem, "border-t border-line rounded-t-none mt-1 pt-3")}>
             <span className="text-[14px] text-graphite">All releases on GitHub</span>
             <ExternalLink size={14} aria-hidden="true" className="ml-auto text-graphite" />
