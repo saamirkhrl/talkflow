@@ -1,7 +1,7 @@
 "use client";
 
-import { Download, Lock, MousePointer2 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Download, X } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { BUILDS, REPO_URL, type BuildId, WINDOWS_LEGACY } from "./content";
 import { InstallCommand } from "./DownloadCta";
@@ -40,6 +40,7 @@ async function detectArch(): Promise<Arch> {
 // The Mac download page: Apple Silicon or Intel, with the chips each is for.
 export function DownloadChooser() {
   const [arch, setArch] = useState<Arch>(null);
+  const steps = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     detectArch().then(setArch);
   }, []);
@@ -62,6 +63,9 @@ export function DownloadChooser() {
               <a
                 key={id}
                 href={`/download/${id}`}
+                // The link still downloads; the steps open over the page so
+                // nobody gets stuck at macOS's "can't be opened" warning.
+                onClick={() => steps.current?.showModal()}
                 className={cn(
                   "flex flex-col rounded-3xl border p-6 text-left transition-colors hover:bg-ink/[0.03]",
                   recommended ? "border-ink" : "border-line",
@@ -91,6 +95,7 @@ export function DownloadChooser() {
         </div>
 
         <AfterDownload />
+        <StepsDialog ref={steps} />
         <Legacy />
       </div>
     </main>
@@ -113,6 +118,104 @@ const STEPS: ReactNode[] = [
   </>,
   "Open talkflow again. Setup takes it from there.",
 ];
+
+// Real screenshots of each step, taken on a Mac (macOS 27, dark mode), in
+// public/download-steps/. Sizes are the files' pixels, which are 2x, so each
+// shows at most at half that width. A step without one shows text only.
+type Shot = { src: string; alt: string; width: number; height: number };
+const SHOTS: (Shot | null)[] = [
+  {
+    src: "/download-steps/drag-to-applications.webp",
+    alt: "The talkflow disk image window: drag talkflow to the Applications folder.",
+    width: 1316,
+    height: 852,
+  },
+  {
+    src: "/download-steps/not-opened.webp",
+    alt: "macOS warning: \u201ctalkflow\u201d Not Opened, with Move to Trash and Done buttons.",
+    width: 519,
+    height: 555,
+  },
+  {
+    src: "/download-steps/open-anyway.webp",
+    alt: "Privacy & Security, under Security: \u201ctalkflow\u201d was blocked to protect your Mac, with an Open Anyway button.",
+    width: 982,
+    height: 372,
+  },
+  null,
+];
+
+function StepShot({ shot }: { shot: Shot }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- static screenshots, already sized
+    <img
+      src={shot.src}
+      alt={shot.alt}
+      width={shot.width}
+      height={shot.height}
+      loading="lazy"
+      style={{ maxWidth: shot.width / 2 }}
+      className="mx-auto h-auto w-full drop-shadow-[0_12px_30px_rgb(0_0_0/0.25)]"
+    />
+  );
+}
+
+// Opens when a download starts: why macOS asks, then every step with its
+// screenshot. Closes on Escape, the close button or a click outside.
+function StepsDialog({ ref }: { ref: React.Ref<HTMLDialogElement> }) {
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="steps-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) e.currentTarget.close();
+      }}
+      className="m-auto max-h-[92svh] w-[min(720px,calc(100vw-32px))] overflow-y-auto rounded-3xl bg-paper p-0 text-ink shadow-[0_24px_80px_rgb(0_0_0/0.35)] backdrop:bg-black/50"
+    >
+      <div className="relative px-[clamp(20px,5vw,44px)] py-[clamp(24px,5vw,40px)]">
+        <form method="dialog" className="absolute right-4 top-4">
+          <button aria-label="Close" className="flex size-9 items-center justify-center rounded-full hover:bg-ink/5">
+            <X size={18} aria-hidden="true" />
+          </button>
+        </form>
+        <h2 id="steps-title" className="pr-10 font-serif text-[clamp(28px,4vw,36px)] leading-[1.1] font-normal tracking-[-0.01em]">
+          Your download is starting
+        </h2>
+        <p className="mt-3 text-[16px] leading-relaxed text-graphite">
+          talkflow is free and open source, and it isn&apos;t distributed through Apple. So the first time you open it,
+          macOS blocks it and you allow it once in <strong className="font-semibold text-ink">Privacy &amp; Security</strong>{" "}
+          with <strong className="font-semibold text-ink">Open Anyway</strong>. Every line of code is{" "}
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="text-ink underline underline-offset-4">
+            on GitHub
+          </a>
+          .
+        </p>
+        <ol className="mt-8 flex flex-col gap-8">
+          {STEPS.map((step, index) => {
+            const shot = SHOTS[index];
+            return (
+              <li key={index} className="flex flex-col gap-4">
+                <div className="flex gap-4 text-[16px] leading-relaxed">
+                  <span
+                    aria-hidden="true"
+                    className="flex size-7 flex-none items-center justify-center rounded-full border border-line font-serif text-[15px]"
+                  >
+                    {index + 1}
+                  </span>
+                  <span className="pt-0.5">{step}</span>
+                </div>
+                {shot && <StepShot shot={shot} />}
+              </li>
+            );
+          })}
+        </ol>
+        <form method="dialog" className="mt-8">
+          <button className="rounded-full bg-ink px-6 py-2.5 text-[15px] font-medium text-paper">Got it</button>
+        </form>
+      </div>
+    </dialog>
+  );
+}
 
 function AfterDownload() {
   return (
@@ -143,7 +246,7 @@ function AfterDownload() {
             </li>
           ))}
         </ol>
-        <OpenAnywayIllustration />
+        {SHOTS[2] && <StepShot shot={SHOTS[2]} />}
       </div>
 
       <div className="mt-10 flex flex-col gap-3">
@@ -174,35 +277,5 @@ function Legacy() {
         <Download size={16} aria-hidden="true" /> Download for Windows ({WINDOWS_LEGACY.version})
       </a>
     </section>
-  );
-}
-
-// A drawn stand-in for the Security row in Privacy & Security, in the site's
-// own style (not a screenshot): the blocked-app line and its Open Anyway button.
-function OpenAnywayIllustration() {
-  return (
-    <figure
-      role="img"
-      aria-label="In Privacy & Security, under Security: talkflow was blocked, with an Open Anyway button next to it."
-      className="relative mx-auto w-full max-w-[330px] select-none rounded-3xl bg-white p-5 text-[#0b1f66] shadow-[0_18px_50px_rgb(4_20_80/0.35)]"
-    >
-      <p className="text-[12px] font-semibold tracking-[0.02em] text-[#56628f]">Security</p>
-      <div className="mt-3 flex items-center gap-3 rounded-2xl bg-[#f1f3fb] p-3.5">
-        <span className="flex size-9 flex-none items-center justify-center rounded-xl bg-[#0b1f66] text-white">
-          <Lock size={16} aria-hidden="true" />
-        </span>
-        <span className="min-w-0 flex-1 text-[13px] leading-snug">
-          &ldquo;talkflow&rdquo; was blocked to protect your Mac.
-        </span>
-      </div>
-      <div className="relative mt-3 flex justify-end">
-        <span className="rounded-full bg-[#0a41bf] px-4 py-1.5 text-[13px] font-medium text-white">Open Anyway</span>
-        <MousePointer2
-          size={22}
-          aria-hidden="true"
-          className="absolute -bottom-4 right-6 fill-white text-[#0b1f66] drop-shadow"
-        />
-      </div>
-    </figure>
   );
 }
