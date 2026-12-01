@@ -7,7 +7,7 @@ import { Wordmark } from "@/components/brand/Logo";
 import { cn } from "@/lib/cn";
 import { BrandLogo } from "./BrandLogo";
 import { OS_LOGOS } from "./brand-logos.generated";
-import { REPO_URL, SHOW_OS_LOGOS } from "./content";
+import { REPO_URL, SHOW_OS_LOGOS, WINDOWS_LEGACY } from "./content";
 import { GithubIcon } from "./GithubIcon";
 import { LiquidGlass } from "./LiquidGlass";
 import { buttonClass, GLASS_CLEAR, GLASS_CORAL } from "./primitives";
@@ -26,7 +26,7 @@ const LINKS = [
 
 // A floating pill that tightens and turns to frosted glass once the page moves.
 export function Nav({ stars }: { stars: number | null }) {
-  const { mobile } = useVisitor();
+  const { os, mobile } = useVisitor();
   const scrolled = useSyncExternalStore(subscribeScroll, () => scrollY > 24, () => false);
 
   return (
@@ -55,13 +55,13 @@ export function Nav({ stars }: { stars: number | null }) {
         )}
 
         <a
-          // Computers go to the Apple Silicon / Intel page. Phones go to the
-          // download section.
-          href={mobile ? "/#download" : "/download/mac"}
+          // Windows PCs download the legacy installer, other computers go to
+          // the Apple Silicon / Intel page, phones to the download section.
+          href={mobile ? "/#download" : os === "windows" ? WINDOWS_LEGACY.path : "/download/mac"}
           className={cn(buttonClass.secondary, "mr-1 px-4 text-[15px] transition-[height] duration-500", scrolled ? "h-9" : "h-10")}
         >
           {SHOW_OS_LOGOS && !mobile && (
-            <BrandLogo logo={OS_LOGOS.apple} className="size-[15px] -translate-y-px" />
+            <BrandLogo logo={os === "windows" ? OS_LOGOS.windows : OS_LOGOS.apple} className="size-[15px] -translate-y-px" />
           )}
           <LiquidGlass tint={GLASS_CLEAR} />
           Download

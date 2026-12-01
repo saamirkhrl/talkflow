@@ -2,9 +2,10 @@
 
 import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 
-// talkflow is Mac-only. "other" is any desktop that is not a Mac, which gets
-// a line saying so next to the Mac download.
-type Os = "mac" | "other";
+// Macs get the current app; Windows PCs get the legacy Windows app (no longer
+// updated). "other" is any other desktop, which gets a line saying talkflow
+// is Mac-only next to the Mac download.
+type Os = "mac" | "windows" | "other";
 
 type Visitor = {
   os: Os;
@@ -18,6 +19,7 @@ const noopSubscribe = () => () => {};
 function detectOs(): Os {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
   const platform = nav.userAgentData?.platform || navigator.platform || "";
+  if (/win/i.test(platform) || /Windows/.test(navigator.userAgent)) return "windows";
   return /mac/i.test(platform || navigator.userAgent) ? "mac" : "other";
 }
 
