@@ -45,8 +45,10 @@ function refractionProfile(bezel: number, thickness: number) {
   return out;
 }
 
+const mapKey = (w: number, h: number, radius: number, dpr: number) => `${w}x${h}r${radius}@${dpr}`;
+
 function buildMaps(w: number, h: number, radius: number, dpr: number): Maps {
-  const key = `${w}x${h}r${radius}@${dpr}`;
+  const key = mapKey(w, h, radius, dpr);
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -129,6 +131,8 @@ function buildMaps(w: number, h: number, radius: number, dpr: number): Maps {
   return maps;
 }
 
+const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
+
 function supportsSvgBackdrop() {
   const brands = (navigator as Navigator & { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands;
   if (brands) return brands.some((b) => /Chromium|Google Chrome|Microsoft Edge/.test(b.brand));
@@ -144,28 +148,41 @@ export function LiquidGlass({ tint = "rgb(255 255 255 / 0.06)", className }: { t
   const ref = useRef<HTMLSpanElement>(null);
   const id = useId().replace(/:/g, "");
   const [size, setSize] = useState<{ w: number; h: number; r: number } | null>(null);
+  // The size the maps are built for. While the button is resizing (the nav's
+  // buttons shrink over 500 ms once the page scrolls) the last maps are
+  // stretched to fit, and new ones are built once the size holds still:
+  // building them at every in-between size cost ~80 ms on the first scroll.
+  const [mapSize, setMapSize] = useState<{ w: number; h: number; r: number } | null>(null);
 
   useEffect(() => {
     const el = ref.current;
     if (!el || !supportsSvgBackdrop()) return;
+    let timer = 0;
+    let first = true;
     const measure = () => {
       const w = Math.round(el.offsetWidth);
       const h = Math.round(el.offsetHeight);
       if (!w || !h) return;
       const r = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, w / 2, h / 2);
-      setSize((s) => (s && s.w === w && s.h === h && s.r === r ? s : { w, h, r }));
+      const next = { w, h, r };
+      const same = (s: typeof next | null) => (s && s.w === w && s.h === h && s.r === r ? s : next);
+      setSize(same);
+      window.clearTimeout(timer);
+      if (first || cache.has(mapKey(w, h, r, dpr()))) setMapSize(same);
+      else timer = window.setTimeout(() => setMapSize(same), 150);
+      first = false;
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // Size is only known after mount, so this never runs on the server.
-  const maps = useMemo(
-    () => (size ? buildMaps(size.w, size.h, size.r, Math.min(window.devicePixelRatio || 1, 2)) : null),
-    [size],
-  );
+  const maps = useMemo(() => (mapSize ? buildMaps(mapSize.w, mapSize.h, mapSize.r, dpr()) : null), [mapSize]);
 
   const filterId = `lg-${id}`;
   const refract = maps && size;
