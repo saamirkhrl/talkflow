@@ -2,6 +2,7 @@
 
 import { Download, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useLenis } from "lenis/react";
 import { cn } from "@/lib/cn";
 import { BUILDS, REPO_URL, type BuildId, WINDOWS_LEGACY } from "./content";
 import { InstallCommand } from "./DownloadCta";
@@ -41,6 +42,10 @@ async function detectArch(): Promise<Arch> {
 export function DownloadChooser() {
   const [arch, setArch] = useState<Arch>(null);
   const steps = useRef<HTMLDialogElement>(null);
+  // The site's smooth scrolling (Lenis) takes every wheel event for the page.
+  // While the steps are open it is paused, so the page behind stays put, and
+  // the dialog opts out of it (data-lenis-prevent) so it scrolls itself.
+  const lenis = useLenis();
   useEffect(() => {
     detectArch().then(setArch);
   }, []);
@@ -65,7 +70,10 @@ export function DownloadChooser() {
                 href={`/download/${id}`}
                 // The link still downloads; the steps open over the page so
                 // nobody gets stuck at macOS's "can't be opened" warning.
-                onClick={() => steps.current?.showModal()}
+                onClick={() => {
+                  lenis?.stop();
+                  steps.current?.showModal();
+                }}
                 className={cn(
                   "flex flex-col rounded-3xl border p-6 text-left transition-colors hover:bg-ink/[0.03]",
                   recommended ? "border-ink" : "border-line",
@@ -95,7 +103,7 @@ export function DownloadChooser() {
         </div>
 
         <AfterDownload />
-        <StepsDialog ref={steps} />
+        <StepsDialog ref={steps} onClose={() => lenis?.start()} />
         <Legacy />
       </div>
     </main>
@@ -162,15 +170,17 @@ function StepShot({ shot }: { shot: Shot }) {
 
 // Opens when a download starts: why macOS asks, then every step with its
 // screenshot. Closes on Escape, the close button or a click outside.
-function StepsDialog({ ref }: { ref: React.Ref<HTMLDialogElement> }) {
+function StepsDialog({ ref, onClose }: { ref: React.Ref<HTMLDialogElement>; onClose: () => void }) {
   return (
     <dialog
       ref={ref}
+      data-lenis-prevent
+      onClose={onClose}
       aria-labelledby="steps-title"
       onClick={(e) => {
         if (e.target === e.currentTarget) e.currentTarget.close();
       }}
-      className="m-auto max-h-[92svh] w-[min(720px,calc(100vw-32px))] overflow-y-auto rounded-3xl bg-paper p-0 text-ink shadow-[0_24px_80px_rgb(0_0_0/0.35)] backdrop:bg-black/50"
+      className="m-auto max-h-[92svh] w-[min(720px,calc(100vw-32px))] overflow-y-auto overscroll-contain rounded-3xl bg-paper p-0 text-ink shadow-[0_24px_80px_rgb(0_0_0/0.35)] backdrop:bg-black/50"
     >
       <div className="relative px-[clamp(20px,5vw,44px)] py-[clamp(24px,5vw,40px)]">
         <form method="dialog" className="absolute right-4 top-4">
