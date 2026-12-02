@@ -11,7 +11,7 @@ export function Hero() {
         className="pointer-events-none absolute inset-x-0 top-0 h-[880px] bg-[radial-gradient(ellipse_52%_46%_at_50%_34%,rgb(10_55_190/0.78),rgb(10_55_190/0.42)_55%,transparent_78%)]"
       />
       <div className="relative z-10 mx-auto flex max-w-[1200px] flex-col items-center px-gutter pt-[clamp(108px,min(13vw,16svh),148px)] text-center">
-        <p className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/12 py-1 pr-3.5 pl-1 text-[14px] text-white/90 ring-1 ring-white/20 backdrop-blur-sm">
+        <p className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/16 py-1 pr-3.5 pl-1 text-[14px] text-white/90 ring-1 ring-white/20">
           <span className="rounded-full bg-coral px-2.5 py-0.5 text-[12.5px] font-medium text-white">Free</span>
           The open-source Wispr Flow alternative
         </p>

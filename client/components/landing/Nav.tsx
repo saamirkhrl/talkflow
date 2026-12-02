@@ -24,7 +24,7 @@ const LINKS = [
   ["FAQs", "/#faq"],
 ];
 
-// A floating pill that tightens and turns to frosted glass once the page moves.
+// A floating pill that tightens and turns deep blue once the page moves.
 export function Nav({ stars }: { stars: number | null }) {
   const { os, mobile } = useVisitor();
   const scrolled = useSyncExternalStore(subscribeScroll, () => scrollY > 24, () => false);
@@ -36,7 +36,7 @@ export function Nav({ stars }: { stars: number | null }) {
         className={cn(
           "pointer-events-auto relative z-0 flex w-full items-center gap-1 rounded-full border pr-3 pl-3 text-white [text-shadow:0_1px_10px_rgb(8_36_140/0.55)] transition-[max-width,height,background-color,box-shadow,border-color] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] sm:pl-4",
           scrolled
-            ? "h-12 max-w-[700px] border-white/15 shadow-[0_16px_40px_-18px_rgba(3,12,60,0.8)] before:absolute before:inset-0 before:-z-10 before:rounded-full before:bg-[#0a2a8c]/55 before:backdrop-blur-xl before:backdrop-saturate-150"
+            ? "h-12 max-w-[700px] border-white/15 shadow-[0_16px_40px_-18px_rgba(3,12,60,0.8)] before:absolute before:inset-0 before:-z-10 before:rounded-full before:bg-[#0a2a8c]/90"
             : "h-14 max-w-[1120px] border-transparent bg-transparent",
         )}
       >

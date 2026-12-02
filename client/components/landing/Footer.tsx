@@ -41,7 +41,7 @@ export function Footer() {
           talkflow
         </p>
 
-        <div className="mt-[clamp(16px,3vw,32px)] mb-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-3 rounded-full bg-[#08227a]/80 px-6 py-3 text-[14px] text-white/85 backdrop-blur-md">
+        <div className="mt-[clamp(16px,3vw,32px)] mb-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-3 rounded-full bg-[#08227a]/92 px-6 py-3 text-[14px] text-white/85">
           <p>Free and open source, under the MIT License.</p>
           <div className="flex gap-6">
             <Link href="/terms" className="hover:text-white">

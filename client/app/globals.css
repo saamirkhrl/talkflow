@@ -44,18 +44,16 @@
   border-radius: clamp(28px, 4vw, 44px);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16), 0 40px 90px -40px rgb(4 16 80 / 0.7);
 }
-/* The frost lives on a layer behind the content, not on the panel itself: a
-   backdrop-filter on the panel would hide the scene from the liquid-glass
-   buttons inside it. */
+/* The panel's colour lives on a layer behind the content. */
 .glass::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: color-mix(in srgb, #08227a 86%, transparent);
-  backdrop-filter: blur(22px) saturate(1.2);
-  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  /* No live backdrop blur: it re-blurred the scene on every scroll frame,
+     which is what made phones stutter. Nearly opaque instead. */
+  background: color-mix(in srgb, #08227a 94%, transparent);
 }
 
 /* The scene image is sized like this everywhere it appears: full width, and
@@ -73,15 +71,14 @@
    GlassSky.tsx) clipped to the panel's shape, not a fixed background: Chrome
    repaints a `background-attachment: fixed` panel on every scroll frame,
    while a clipped fixed layer only moves on the compositor. Touch devices
-   keep the live blur: mobile browsers do not reliably pin fixed layers. */
+   get the plain, nearly opaque panel: mobile browsers do not reliably pin
+   fixed layers. */
 .glass-sky {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .glass::before {
     background: color-mix(in srgb, #08227a 86%, transparent);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
   .glass-sky {
     display: block;

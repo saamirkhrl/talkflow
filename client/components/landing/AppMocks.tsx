@@ -170,7 +170,7 @@ function Glass({ children, className }: { children: ReactNode; className?: strin
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center rounded-full border border-black/6 bg-white/80 text-black/60 shadow-[0_1px_4px_rgba(0,0,0,0.08)] backdrop-blur",
+        "grid shrink-0 place-items-center rounded-full border border-black/6 bg-white/90 text-black/60 shadow-[0_1px_4px_rgba(0,0,0,0.08)]",
         className,
       )}
     >

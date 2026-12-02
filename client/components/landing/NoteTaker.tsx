@@ -261,7 +261,7 @@ export function NoteTaker() {
 // Record, Write, Ask: a white pill slides to the current step.
 const Steps = memo(function Steps({ step }: { step: number }) {
   return (
-    <ol className="relative grid grid-cols-3 rounded-full bg-white/10 p-1 text-[14px] font-medium ring-1 ring-white/20 backdrop-blur-md">
+    <ol className="relative grid grid-cols-3 rounded-full bg-white/14 p-1 text-[14px] font-medium ring-1 ring-white/20">
       <span
         aria-hidden="true"
         className="absolute inset-y-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-white shadow-[0_6px_18px_-6px_rgb(3_12_60/0.6)] transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
@@ -296,8 +296,12 @@ const MeetWindow = memo(function MeetWindow({ dim }: { dim: number }) {
   return (
     <div
       className="absolute inset-0 overflow-hidden rounded-[14px] bg-[#202124] shadow-[0_40px_90px_-30px_rgb(0_0_0/0.7)] ring-1 ring-black/40"
-      style={{ transform: `scale(${1 - dim * 0.05})`, filter: `brightness(${1 - dim * 0.45}) blur(${dim * 2}px)` }}
+      style={{ transform: `scale(${1 - dim * 0.05})` }}
     >
+      {/* Dims the call as the notes take over. An overlay's opacity is
+          composited; a brightness/blur filter re-painted the whole window
+          on every scroll frame. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 bg-black" style={{ opacity: dim * 0.45 }} />
       {/* Browser chrome */}
       <div className="flex h-[38px] items-end gap-2 bg-[#35363a] pl-4">
         <div className="mb-[13px] flex gap-2">
