@@ -4,15 +4,19 @@
    background, paper is the page, and rec is the red the menu bar icon turns
    while recording (used only to mean "listening"). */
 @theme {
-  --color-paper: #f5f5f3;
-  --color-mist: #e9e9e6;
-  --color-ink: #1f1e22;
-  --color-graphite: #5f5e66;
-  --color-line: color-mix(in srgb, #1f1e22 12%, transparent);
+  --color-paper: #f8f9fe;
+  --color-mist: #eceffb;
+  --color-ink: #0b1f66;
+  --color-graphite: #56628f;
+  --color-line: color-mix(in srgb, #0b1f66 12%, transparent);
+
+  /* From the hero scene: its sky, and the plush coral bushes. */
+  --color-sky: #0a41bf;
+  --color-coral: #f65d4b;
   --color-rec: #ff3b30;
 
   /* Muted text on the ink sections. */
-  --color-fog: #a9a8af;
+  --color-fog: #b4c2f0;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -29,6 +33,86 @@
 /* Voice is set in the serif, typed text in the system sans. */
 @theme inline {
   --font-serif: var(--font-newsreader), "Iowan Old Style", Georgia, serif;
+}
+
+/* The hero's sky. Inside it the palette flips to white, so the download
+   menu and install line recolor themselves. */
+/* Panels over the plush scene: deep blue frosted glass, white text. */
+.glass {
+  position: relative;
+  z-index: 0;
+  border-radius: clamp(28px, 4vw, 44px);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16), 0 40px 90px -40px rgb(4 16 80 / 0.7);
+}
+/* The frost lives on a layer behind the content, not on the panel itself: a
+   backdrop-filter on the panel would hide the scene from the liquid-glass
+   buttons inside it. */
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in srgb, #08227a 86%, transparent);
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+}
+
+/* The scene image is sized like this everywhere it appears: full width, and
+   never shorter than the window (so at least 1.78x the window height wide). */
+.sky-size {
+  background-position: top center;
+  background-repeat: no-repeat;
+  background-size: max(100%, calc(100svh * 1.78)) auto;
+}
+
+/* On desktop the scene behind the panels never moves, so instead of blurring
+   it live on every scroll frame (the page's biggest GPU cost), the panels
+   show a copy blurred ahead of time, pinned to the window exactly where the
+   real scene is. The copy is a fixed layer (.glass-sky::before, see
+   GlassSky.tsx) clipped to the panel's shape, not a fixed background: Chrome
+   repaints a `background-attachment: fixed` panel on every scroll frame,
+   while a clipped fixed layer only moves on the compositor. Touch devices
+   keep the live blur: mobile browsers do not reliably pin fixed layers. */
+.glass-sky {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .glass::before {
+    background: color-mix(in srgb, #08227a 86%, transparent);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .glass-sky {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    /* Unlike overflow, clip-path also clips fixed descendants. Same radius as .glass. */
+    clip-path: inset(0 round clamp(28px, 4vw, 44px));
+  }
+  .glass-sky::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: url("/hero/sky-blur.webp") top center / max(100%, calc(100svh * 1.78)) auto no-repeat;
+  }
+}
+
+.on-sky {
+  --color-ink: #ffffff;
+  --color-paper: #0a41bf;
+  --color-mist: color-mix(in srgb, #ffffff 14%, transparent);
+  --color-graphite: color-mix(in srgb, #ffffff 78%, transparent);
+  --color-line: color-mix(in srgb, #ffffff 28%, transparent);
+  color: #ffffff;
+}
+
+/* Endless loops hold still while their section is off screen
+   (PauseOffscreen.tsx); they resume where they stopped. */
+section[data-offscreen] :is(.animate-rec, .animate-blink, .animate-dot-pulse, [style*="infinite"]) {
+  animation-play-state: paused !important;
 }
 
 @keyframes rec-pulse {
@@ -63,6 +147,15 @@
   to { transform: translate3d(-3%, -4%, 0) scale(1.05) scaleX(-1) rotate(-1deg); opacity: 0.1; }
 }
 /* The overlay's recording dot (Overlay.swift: opacity 1 to 0.35, 0.6 s, autoreverse). */
+/* Notes section: whose tile is lit as the speaker, and the live levels. */
+@keyframes meet-speak {
+  0%, 22% { opacity: 1; }
+  25%, 100% { opacity: 0; }
+}
+@keyframes meet-level {
+  from { transform: scaleX(0.25); }
+  to { transform: scaleX(0.7); }
+}
 @keyframes dot-pulse {
   from { opacity: 1; }
   to { opacity: 0.35; }
@@ -88,8 +181,17 @@
     }
   }
 
+  /* The sky. On the root, so the fixed scene canvas (z-index -10) paints above it. */
+  html {
+    /* The 32 px scene preview, so the first frame (before the page body or
+       the full image arrive) already looks like the scene, not flat blue. */
+    background:
+      url("data:image/webp;base64,UklGRuYAAABXRUJQVlA4INoAAACQBgCdASogABIAPrVKnkmnJCKhMAgA4BaJbACdMoR6d96bDOOWUACFs4NqMTs5XxrcimJyGU5lTbm5C1oAAPaxxN/ndm1aMmxgDPBsXrpvKXmb4rvzPMekybSBf0+M1/Y3qVNs2oHBO3vbYokmYR7tmCbTOQBFCXkAHepPZnMBSol1TqQq8QaIUzM83el+L6tR0OQTpwNBTuA7HVTgqeJg/nd7+rv0X+dftZsBfWwbFI8rYy3Q67hmigotFgpmZ8I4c5106tyKhXJXpoqFclepJwu4bk4XflAAAA==") top center / max(100%, calc(100svh * 1.78)) auto no-repeat,
+      linear-gradient(180deg, #0a3cb8 0%, #1550d8 100%) fixed #0a3cb8;
+  }
+
   body {
-    background: var(--color-paper);
+    background: transparent;
     color: var(--color-ink);
     font-size: 17px;
     line-height: 1.55;
@@ -119,4 +221,14 @@
       transition: none !important;
     }
   }
+}
+
+/* The hero ribbon's spoken words run over white plush clouds: a soft blue
+   outline keeps them readable. */
+#top svg text.italic,
+#top svg .italic {
+  paint-order: stroke fill;
+  stroke: rgb(12 44 160 / 0.6);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }

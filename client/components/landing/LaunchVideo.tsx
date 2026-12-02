@@ -7,27 +7,71 @@ import { useReducedMotion } from "./visitor";
 const controlClass =
   "inline-flex items-center gap-1.5 rounded-full bg-ink/80 px-3 py-1.5 text-[13px] font-medium text-paper backdrop-blur transition-colors hover:bg-ink";
 
-// The launch reel. It plays muted while it's on screen and pauses when it
-// isn't; with reduced motion it waits for a click. The reel's background is
-// the page's paper, so it sits in the page rather than in a black box.
+// The launch reel. It plays while it's on screen and pauses when it isn't;
+// with reduced motion it waits for a click. It plays with sound whenever the
+// browser allows it: browsers only allow sound after the visitor has clicked,
+// tapped or pressed a key on the page (scrolling doesn't count), so until
+// then it plays muted and the sound comes on at their first click, tap or
+// key anywhere on the page. Muting it yourself sticks.
 export function LaunchVideo() {
   const reduced = useReducedMotion();
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
+  // True once the visitor mutes it themselves: never turn the sound back on.
+  const chosenMute = useRef(false);
 
   useEffect(() => {
     const video = ref.current;
     if (!video || reduced) return;
+
+    // Try with sound; if the browser refuses, play muted instead.
+    const start = () => {
+      if (chosenMute.current) {
+        video.play().catch(() => {});
+        return;
+      }
+      video.muted = false;
+      setMuted(false);
+      video.play().catch(() => {
+        video.muted = true;
+        setMuted(true);
+        video.play().catch(() => {});
+      });
+    };
+
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) video.play().catch(() => {});
+        if (entry.isIntersecting) start();
         else video.pause();
       },
       { threshold: 0.4 },
     );
     observer.observe(video);
-    return () => observer.disconnect();
+
+    // The first click, tap or key anywhere else on the page unlocks sound:
+    // if the reel is playing muted, turn the sound on and start it over so
+    // the music lines up with the cuts. Clicks on the video itself are left
+    // to its own controls.
+    const unlock = (event: Event) => {
+      if (video.parentElement?.contains(event.target as Node)) return;
+      if (chosenMute.current || !video.muted) return stop();
+      if (!video.paused) {
+        video.muted = false;
+        setMuted(false);
+        video.currentTime = 0;
+        video.play().catch(() => {});
+      }
+      stop();
+    };
+    const events = ["pointerdown", "keydown", "touchend"] as const;
+    const stop = () => events.forEach((name) => document.removeEventListener(name, unlock, true));
+    events.forEach((name) => document.addEventListener(name, unlock, true));
+
+    return () => {
+      observer.disconnect();
+      stop();
+    };
   }, [reduced]);
 
   const toggle = () => {
@@ -42,6 +86,7 @@ export function LaunchVideo() {
     if (!video) return;
     video.muted = !video.muted;
     setMuted(video.muted);
+    chosenMute.current = video.muted;
     // Turning the sound on starts the reel over, so the music lines up with the cuts.
     if (!video.muted) {
       video.currentTime = 0;
@@ -52,7 +97,7 @@ export function LaunchVideo() {
   return (
     <section id="watch" aria-label="talkflow in 36 seconds" className="pt-[clamp(72px,9vw,128px)]">
       <div className="mx-auto max-w-[1080px] px-gutter">
-        <div className="group relative overflow-hidden rounded-[clamp(14px,2vw,24px)] border border-line bg-paper shadow-[0_30px_80px_-30px_rgb(31_30_34/0.25)]">
+        <div className="group relative overflow-hidden rounded-[clamp(14px,2vw,24px)] bg-white shadow-[0_40px_100px_-40px_rgb(5_20_90/0.8)] ring-1 ring-white/40">
           <video
             ref={ref}
             className="block aspect-video w-full cursor-pointer"

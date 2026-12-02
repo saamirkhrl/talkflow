@@ -38,8 +38,8 @@ const LOGOS = SCENES.map((s) => APP_LOGOS.find((logo) => logo.name === s.logo)!)
 // How much page scroll each app gets, in viewport heights.
 const STEP_SVH = 70;
 
-// The stage is a little Mac screen drawn in points and scaled to fit. Windows
-// are a real small window size, or a narrow one on phones, where their
+// The stage is a little Mac screen drawn in points and scaled to fit. App
+// windows are a real small window size, or a narrow one on phones, where their
 // sidebars collapse. They grow taller to use any spare height.
 const WIDE = { w: 720, h: 430 };
 const NARROW = { w: 380, h: 450 };
@@ -54,30 +54,52 @@ const MARGIN = 12;
 const DOCK = { w: 476.5, h: 62 };
 
 // Which scene the page is scrolled to: the track's scroll range is split
-// evenly between the scenes while its sticky stage is pinned.
-function useActiveScene(track: RefObject<HTMLDivElement | null>): number {
+// evenly between the scenes while its sticky stage is pinned. Also reports
+// whether the track is on screen at all: off screen it stops listening to
+// scroll, and the dictation stops typing (its timers re-render a whole app
+// mock several times a second).
+function useActiveScene(track: RefObject<HTMLDivElement | null>): { active: number; onScreen: boolean } {
   const [active, setActive] = useState(0);
+  const [onScreen, setOnScreen] = useState(false);
 
   useEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    let raf = 0;
     const update = () => {
-      const el = track.current;
-      if (!el) return;
+      raf = 0;
       const rect = el.getBoundingClientRect();
       const range = rect.height - innerHeight;
       const progress = range > 0 ? Math.min(Math.max(-rect.top / range, 0), 0.9999) : 0;
       setActive(Math.floor(progress * SCENES.length));
     };
-    const frame = requestAnimationFrame(update);
-    addEventListener("scroll", update, { passive: true });
-    addEventListener("resize", update);
+    const kick = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    const listen = (on: boolean) => {
+      if (on) {
+        addEventListener("scroll", kick, { passive: true });
+        addEventListener("resize", kick);
+        kick();
+      } else {
+        removeEventListener("scroll", kick);
+        removeEventListener("resize", kick);
+      }
+    };
+    const io = new IntersectionObserver(([entry]) => {
+      setOnScreen(entry.isIntersecting);
+      listen(entry.isIntersecting);
+    });
+    io.observe(el);
+    kick();
     return () => {
-      cancelAnimationFrame(frame);
-      removeEventListener("scroll", update);
-      removeEventListener("resize", update);
+      io.disconnect();
+      cancelAnimationFrame(raf);
+      listen(false);
     };
   }, [track]);
 
-  return active;
+  return { active, onScreen };
 }
 
 type Fit = { scale: number; width: number; height: number; win: { w: number; h: number } };
@@ -147,17 +169,20 @@ const PLACE = {
 function SceneView({
   scene,
   place,
+  playing,
   reduced,
   win,
   onPhase,
 }: {
   scene: Scene;
   place: Place;
+  // Active and on screen.
+  playing: boolean;
   reduced: boolean;
   win: { w: number; h: number };
   onPhase: (phase: Phase) => void;
 }) {
-  const d = useDictation(scene.text, place === "active", reduced, scene.sends);
+  const d = useDictation(scene.text, playing, reduced, scene.sends);
   const { Mock } = scene;
 
   useEffect(() => {
@@ -190,7 +215,7 @@ function SceneView({
 export function AppTour() {
   const track = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLElement>(null);
-  const active = useActiveScene(track);
+  const { active, onScreen } = useActiveScene(track);
   const fit = useFit(stage);
   const [phase, setPhase] = useState<Phase>("idle");
   const reduced = useReducedMotion();
@@ -210,9 +235,9 @@ export function AppTour() {
 
   return (
     <div ref={track} className="relative" style={{ height: `calc(100svh + ${(SCENES.length - 1) * STEP_SVH}svh)` }}>
-      <div className="sticky top-0 flex h-svh flex-col justify-center pt-16 pb-4">
+      <div className="sticky top-0 flex h-svh flex-col justify-start pt-24 pb-4">
         <div className="mb-5 flex justify-center">
-          <div className="flex items-center gap-0.5 rounded-full border border-line bg-paper p-1">
+          <div className="flex items-center gap-1 rounded-full bg-[#071c66]/70 p-1 ring-1 ring-white/15">
             {SCENES.map((s, i) => (
               <button
                 key={s.name}
@@ -221,19 +246,11 @@ export function AppTour() {
                 aria-label={`Show ${s.name}`}
                 aria-current={i === active ? "true" : undefined}
                 className={cn(
-                  "flex h-9 items-center rounded-full px-2 text-[13.5px] transition-[background-color,box-shadow,color] duration-300 sm:px-2.5 sm:text-[14px]",
-                  i === active ? "bg-white text-ink shadow-[0_1px_3px_rgba(31,30,34,0.14)]" : "text-graphite hover:bg-ink/5",
+                  "grid size-10 place-items-center rounded-full transition-[background-color,box-shadow,opacity] duration-300",
+                  i === active ? "bg-white shadow-[0_2px_8px_rgba(3,12,60,0.3)]" : "opacity-70 hover:bg-white/10 hover:opacity-100",
                 )}
               >
                 <BrandLogo logo={LOGOS[i]} className="size-[18px]" />
-                <span
-                  className={cn(
-                    "grid transition-[grid-template-columns] duration-300 ease-[cubic-bezier(.2,.8,.2,1)]",
-                    i === active ? "grid-cols-[1fr]" : "grid-cols-[0fr]",
-                  )}
-                >
-                  <span className="overflow-hidden pl-2 whitespace-nowrap">{s.name}</span>
-                </span>
               </button>
             ))}
           </div>
@@ -258,6 +275,7 @@ export function AppTour() {
                   key={s.name}
                   scene={s}
                   place={i < active ? "before" : i > active ? "after" : "active"}
+                  playing={i === active && onScreen}
                   reduced={reduced}
                   win={fit.win}
                   onPhase={setPhase}

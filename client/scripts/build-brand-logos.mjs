@@ -212,6 +212,6 @@ ${appLogos
 
 writeFileSync(OUT_FILE, out);
 console.log(
-  `Wrote ${path.relative(CLIENT_DIR, OUT_FILE)}: ${appLogos.length} app logos, 2 OS logos` +
+  `Wrote ${path.relative(CLIENT_DIR, OUT_FILE)}: ${appLogos.length} app logos, ${OS.length} OS logos` +
     (skipped.length ? `; skipped ${skipped.join(", ")}` : ""),
 );

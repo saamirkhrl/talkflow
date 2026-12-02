@@ -149,6 +149,28 @@ function repeat(line: Line, length: number): Span[] {
   return out;
 }
 
+// Chars [from, to) of the line repeated end to end, as spans.
+function slice(line: Line, from: number, to: number): Span[] {
+  const out: Span[] = [];
+  const len = line.text.length;
+  let i = from;
+  while (i < to) {
+    let start = 0;
+    const k = i % len;
+    for (const span of line.spans) {
+      const end = start + span.text.length;
+      if (k < end) {
+        const text = span.text.slice(k - start, Math.min(end, k + (to - i)) - start);
+        out.push({ text, tone: span.tone });
+        i += text.length;
+        break;
+      }
+      start = end;
+    }
+  }
+  return out;
+}
+
 function newRun(): Run {
   const order = PAIRS.map((_, i) => i);
   for (let i = order.length - 1; i > 0; i--) {
@@ -359,6 +381,8 @@ export function HeroRibbon() {
   const sayPathRefs = useRef<(SVGPathElement | null)[]>([]);
   const sayTextRefs = useRef<(SVGTextElement | null)[]>([]);
   const getTextRef = useRef<SVGTextElement>(null);
+  const sayTextPathRefs = useRef<(SVGTextPathElement | null)[]>([]);
+  const getTextPathRef = useRef<SVGTextPathElement>(null);
   const sayMeasureRef = useRef<SVGTextElement>(null);
   const getMeasureRef = useRef<SVGTextElement>(null);
   const leftSvgRef = useRef<SVGSVGElement>(null);
@@ -369,18 +393,14 @@ export function HeroRibbon() {
   const script = useMemo(() => (run ? buildScript(run) : null), [run]);
   const shape = useMemo(() => (geo ? layout(geo) : null), [geo]);
 
-  // Each text must reach one period past the end of its path (its offset lives
-  // in [-period, 0)). Glyphs run at least ~5px wide, so this many chars covers
-  // the path with room to spare.
+  // Two periods of each line, laid out once off screen to measure where every
+  // word starts. The moving texts only hold the words near their path (see
+  // `place` below), filled in by the animation loop.
   const content = useMemo(() => {
     if (!shape || !script) return null;
-    const sayLen = script.say.text.length;
-    const getLen = script.get.text.length;
     return {
-      say: shape.say.map((seg) => repeat(script.say, sayLen + Math.ceil((seg.length + 200) / 5))),
-      get: repeat(script.get, getLen + Math.ceil((shape.get.length + 200) / 5)),
-      sayMeasure: repeat(script.say, sayLen * 2),
-      getMeasure: repeat(script.get, getLen * 2),
+      sayMeasure: repeat(script.say, script.say.text.length * 2),
+      getMeasure: repeat(script.get, script.get.text.length * 2),
     };
   }, [shape, script]);
 
@@ -419,13 +439,15 @@ export function HeroRibbon() {
     const band = bandRef.current;
     const badges = badgesRef.current;
     const getText = getTextRef.current;
+    const getTextPath = getTextPathRef.current;
     const sayMeasure = sayMeasureRef.current;
     const getMeasure = getMeasureRef.current;
     const svgs = [leftSvgRef.current, rightSvgRef.current];
-    if (!geo || !shape || !script || !band || !badges || !getText || !sayMeasure || !getMeasure) return;
+    if (!geo || !shape || !script || !band || !badges || !getText || !getTextPath || !sayMeasure || !getMeasure) return;
     const sayPaths = sayPathRefs.current.slice(0, shape.say.length);
     const sayTexts = sayTextRefs.current.slice(0, shape.say.length);
-    if (sayPaths.some((p) => !p) || sayTexts.some((t) => !t)) return;
+    const sayTextPaths = sayTextPathRefs.current.slice(0, shape.say.length);
+    if (sayPaths.some((p) => !p) || sayTexts.some((t) => !t) || sayTextPaths.some((t) => !t)) return;
 
     const speed = shape.small ? SPEED_SMALL : SPEED;
     // Where each piece of the way in starts, and the point on it that sits at
@@ -456,18 +478,83 @@ export function HeroRibbon() {
     let onScreen = true;
     let cancelled = false;
 
+    // Each moving text is a line repeated end to end, slid along its path by
+    // its x offset (in [-period, 0)). Laying out a whole period of glyphs every
+    // frame, almost all of them off the path, was the hero's main per-frame
+    // cost, so a text only holds the words that can reach its path: a window
+    // of whole words, shifted by the width of the words left out. Words are
+    // measured on the off-screen copy, so every glyph lands where it would
+    // in the full line. The window is refilled only when the text has moved
+    // past it, every few seconds.
+    type Win = {
+      text: SVGTextElement;
+      textPath: SVGTextPathElement;
+      line: Line;
+      tones: Record<Tone, string | undefined>;
+      length: number; // of the path
+      stops: number[]; // char index of each word start, over two periods
+      at: number[]; // its px offset along the line
+      from: number; // window, as indexes into stops
+      to: number;
+    };
+    const EDGE = 60; // px of glyphs kept beyond each end of the path
+    const SLACK = 480; // extra px kept behind the window, so it refills rarely
+    const wordStarts = (line: Line, px: (i: number) => number) => {
+      const text = line.text + line.text;
+      const stops: number[] = [];
+      // The off-screen copy may drop a final half emoji, so stop short of its end.
+      for (let i = 0; i < text.length - 1; i++) if (i === 0 || text[i - 1] === " ") stops.push(i);
+      return { stops, at: stops.map(px) };
+    };
+    const win = (text: SVGTextElement, textPath: SVGTextPathElement, line: Line, tones: Win["tones"], length: number): Win => ({
+      text, textPath, line, tones, length, stops: [], at: [], from: -1, to: -1,
+    });
+    const sayWins = sayTexts.map((text, j) => win(text!, sayTextPaths[j]!, script.say, SAY_TONE, sayPaths[j]!.getTotalLength()));
+    const getWin = win(getText, getTextPath, script.get, GET_TONE, shape.get.length);
+
+    const place = (w: Win, x: number) => {
+      const lo = -x - EDGE;
+      const hi = -x + w.length + EDGE;
+      const end = w.at.length - 1;
+      const covered = w.from >= 0 && (w.from === 0 || w.at[w.from] <= lo) && (w.to === end || w.at[w.to] >= hi);
+      if (!covered) {
+        let from = 0;
+        while (from < end && w.at[from + 1] <= lo - SLACK) from++;
+        let to = from;
+        while (to < end && w.at[to] < hi) to++;
+        w.from = from;
+        w.to = to;
+        w.textPath.replaceChildren(
+          ...slice(w.line, w.stops[from], w.stops[to]).map((span) => {
+            const tspan = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+            const tone = w.tones[span.tone];
+            if (tone) tspan.setAttribute("class", tone);
+            tspan.textContent = span.text;
+            return tspan;
+          }),
+        );
+      }
+      w.text.setAttribute("x", (x + w.at[w.from]).toFixed(2));
+    };
+
     const measure = () => {
       const sayPx = (i: number) => (i > 0 ? sayMeasure.getSubStringLength(0, i) : 0);
       const getPx = (i: number) => (i > 0 ? getMeasure.getSubStringLength(0, i) : 0);
       sayPeriod = sayPx(script.say.text.length);
       getPeriod = getPx(script.get.text.length);
       markAt = script.marks.map((m) => (sayPx(m.at) + sayPx(m.end)) / 2);
+      const sayStops = wordStarts(script.say, sayPx);
+      const getStops = wordStarts(script.get, getPx);
+      for (const w of [...sayWins, getWin]) {
+        Object.assign(w, w === getWin ? getStops : sayStops);
+        w.from = w.to = -1;
+      }
     };
 
     const apply = () => {
       const offset = pillAt - pos;
-      sayTexts.forEach((text, j) => text!.setAttribute("x", (mod(offset - starts[j], sayPeriod) - sayPeriod).toFixed(2)));
-      getText.setAttribute("x", (mod(out, getPeriod) - getPeriod).toFixed(2));
+      sayWins.forEach((w, j) => place(w, mod(offset - starts[j], sayPeriod) - sayPeriod));
+      place(getWin, mod(out, getPeriod) - getPeriod);
     };
 
     const showBadge = (i: number) => {
@@ -629,9 +716,12 @@ export function HeroRibbon() {
                     xmlSpace="preserve"
                     mask={seg.crossedAt !== null ? `url(#${uid}gap${j})` : undefined}
                   >
-                    <textPath href={`#${uid}say${j}`}>
-                      <Spans spans={content.say[j]} tones={SAY_TONE} />
-                    </textPath>
+                    <textPath
+                      ref={(el) => {
+                        sayTextPathRefs.current[j] = el;
+                      }}
+                      href={`#${uid}say${j}`}
+                    />
                   </text>
                 </g>
               ))}
@@ -669,9 +759,7 @@ export function HeroRibbon() {
                 dominantBaseline="central"
                 xmlSpace="preserve"
               >
-                <textPath href={`#${getId}`}>
-                  <Spans spans={content.get} tones={GET_TONE} />
-                </textPath>
+                <textPath ref={getTextPathRef} href={`#${getId}`} />
               </text>
               <text
                 ref={getMeasureRef}
@@ -690,7 +778,8 @@ export function HeroRibbon() {
 
         <div
           ref={badgesRef}
-          className="absolute bottom-[84px] left-1/2 grid -translate-x-1/2 sm:bottom-[104px]"
+          aria-hidden="true"
+          className="hidden"
         >
           {FEATURES.map((label) => (
             <span
@@ -704,7 +793,7 @@ export function HeroRibbon() {
 
         <div
           ref={pillRef}
-          className="absolute bottom-8 left-1/2 flex h-[44px] w-[112px] -translate-x-1/2 items-center justify-center gap-2.5 rounded-full bg-ink text-paper sm:bottom-10 sm:h-[56px] sm:w-[144px] sm:gap-3"
+          className="absolute bottom-8 left-1/2 flex h-[44px] w-[112px] -translate-x-1/2 items-center justify-center gap-2.5 rounded-full bg-[#1f1e22] text-white shadow-[0_12px_28px_-12px_rgb(0_0_0/0.6)] sm:bottom-10 sm:h-[56px] sm:w-[144px] sm:gap-3"
         >
           <RecDot className="sm:size-2.5" />
           <span className="sm:hidden">

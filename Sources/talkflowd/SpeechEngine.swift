@@ -2,7 +2,8 @@ import Foundation
 
 /// Everything needed to get the local Whisper server running on a Mac that has
 /// never seen talkflow: find `whisper-server`, fetch the model, and register
-/// the LaunchAgent that keeps it warm.
+/// the LaunchAgent that talkflow starts when a hold needs it and stops after
+/// two idle minutes (`LiveEngine`).
 ///
 /// `whisper-server` ships inside talkflow.app (`Contents/Helpers`), built from
 /// a pinned whisper.cpp tag by scripts/build-whisper-macos.sh, so a Mac needs
@@ -126,9 +127,9 @@ enum SpeechEngine {
         return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
     }
 
-    /// Installed means "set up", not "running right now". The server is started
-    /// by a LaunchAgent at login at about the same time as talkflow itself, so
-    /// using liveness here would pop the setup window on every login. The old
+    /// Installed means "set up", not "running right now". The server only runs
+    /// while it is being used (it stops after two idle minutes), so using
+    /// liveness here would pop the setup window after every idle spell. The old
     /// full-precision model counts, so an update never reopens setup while the
     /// new one downloads.
     static var isInstalled: Bool {
@@ -214,7 +215,7 @@ enum SpeechEngine {
         return CommandResult(succeeded: process.terminationStatus == 0, tail: lines.suffix(6).joined(separator: "\n"))
     }
 
-    /// Writes the LaunchAgent that keeps whisper-server resident, if there is not
+    /// Writes the LaunchAgent that runs whisper-server on demand, if there is not
     /// one already, and starts it. An existing plist is kept as it is (it may
     /// have been edited: a different model, a different port), except that one
     /// still running Homebrew's engine, or a program that is gone, is moved to
@@ -253,11 +254,28 @@ enum SpeechEngine {
         return [
             "Label": agentLabel,
             "ProgramArguments": agentArguments(binary: binary, model: liveModelPath.path),
-            "RunAtLoad": true,
-            "KeepAlive": true,
+            "RunAtLoad": false,
+            "KeepAlive": false,
             "StandardOutPath": log,
             "StandardErrorPath": log
         ]
+    }
+
+    /// The on-demand form of an agent plist: `KeepAlive` and `RunAtLoad` off (talkflow starts and stops the engine
+    /// itself; launchd restarting it would undo a stop). Nil when it already is. Only keys that were on are set,
+    /// every other key is kept. Pure.
+    static func onDemand(_ plist: [String: Any]) -> [String: Any]? {
+        func isOn(_ key: String) -> Bool {
+            guard let value = plist[key] else { return false }
+            return (value as? Bool) != false
+        }
+        let keepAlive = isOn("KeepAlive")
+        let runAtLoad = isOn("RunAtLoad")
+        guard keepAlive || runAtLoad else { return nil }
+        var updated = plist
+        if keepAlive { updated["KeepAlive"] = false }
+        if runAtLoad { updated["RunAtLoad"] = false }
+        return updated
     }
 
     /// What to do with the agent plist on this Mac.
@@ -337,7 +355,7 @@ enum SpeechEngine {
     /// A copy installed for testing next to a working install (install.sh
     /// with TALKFLOW_BUNDLE_ID) shares the agent and the models, and must not
     /// take either over.
-    private static var isTestCopy: Bool {
+    static var isTestCopy: Bool {
         (Bundle.main.object(forInfoDictionaryKey: "TalkflowDisableLoginItem") as? Bool) == true
     }
 
@@ -349,6 +367,7 @@ enum SpeechEngine {
     static func prepareOnLaunch() {
         clearBundledQuarantine()
         migrateAgentIfNeeded()
+        DispatchQueue.main.async { LiveEngine.shared.launch() }
         upgradeModel()
     }
 
@@ -377,7 +396,7 @@ enum SpeechEngine {
             migrateAgentIfNeeded()
         }
         guard modelIsComplete, !agentLoadsLegacyModel() else { return }
-        guard waitUntilResponding(timeout: 60) else {
+        guard LiveEngine.withEngineBlocking(.shared, reason: "model upgrade", timeout: 60) else {
             print("talkflowd: the engine is not answering on the new model yet; the old model is kept for now")
             return
         }
@@ -439,6 +458,10 @@ enum SpeechEngine {
             plist["ProgramArguments"] = updated
             changes.append("now loads \(wanted.lastPathComponent), for dictating in \(Preferences.language.title)")
         }
+        if let updated = onDemand(plist) {
+            plist = updated
+            changes.append("now starts when talkflow needs it and stops after 2 minutes idle")
+        }
         guard !changes.isEmpty else { return false }
         do {
             try writeAgent(plist)
@@ -474,6 +497,7 @@ enum SpeechEngine {
         for attempt in 1...10 {
             if runQuietly("/bin/launchctl", ["bootstrap", domain, agentPlistURL.path]) == 0 {
                 print("talkflowd: engine agent: reloaded")
+                DispatchQueue.main.async { LiveEngine.shared.agentReloaded() }
                 return
             }
             if attempt < 10 { Thread.sleep(forTimeInterval: 0.5) }
@@ -507,6 +531,20 @@ enum SpeechEngine {
             Thread.sleep(forTimeInterval: interval)
         }
         return false
+    }
+
+    /// Like `runQuietly`, but returns what the program printed (stdout and stderr together). Blocking.
+    static func runCapturing(_ path: String, _ arguments: [String]) -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do { try process.run() } catch { return (-1, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 
     @discardableResult
@@ -641,7 +679,7 @@ enum FinalPassEngine {
     private(set) static var isReady = false
     private static var isLaunching = false
     private static var process: Process?
-    private static var downloader: FileDownloader?
+    private static var downloader: NoteDownloadTask?
     private static var pendingUnload: DispatchWorkItem?
     /// From `warmUp` to `holdEnded`: a hold is in progress and will want the
     /// server at release.
@@ -665,14 +703,14 @@ enum FinalPassEngine {
         stop()
         guard Preferences.accurateFinalPass, downloader == nil, !modelIsComplete else { return }
         print("talkflowd: downloading the final-pass model in the background")
-        let download = FileDownloader(destination: modelPath, minimumBytes: minimumModelBytes, onProgress: { _ in }) { error in
-            DispatchQueue.main.async {
-                downloader = nil
-                if let error { print("talkflowd: final-pass model download failed: \(error.localizedDescription)") }
-            }
+        // Shared with the note taker, which fetches the same file; onFinish arrives on the main queue.
+        downloader = SharedFileDownloads.shared.fetch(
+            destination: modelPath, url: modelDownloadURL, minimumBytes: minimumModelBytes,
+            onProgress: { _ in }
+        ) { error in
+            downloader = nil
+            if let error { print("talkflowd: final-pass model download failed: \(error.localizedDescription)") }
         }
-        downloader = download
-        download.start(url: modelDownloadURL)
     }
 
     /// The key went down: start loading, so the server is ready by release.
@@ -881,6 +919,79 @@ struct EngineError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
+}
+
+/// One download per destination file, shared by every feature that wants it: the accurate final pass and the note
+/// taker fetch the same model file. Main thread only; callbacks are delivered through `deliver` (main queue live).
+final class SharedFileDownloads {
+    typealias Starter = (_ destination: URL, _ url: URL, _ minimumBytes: Int64,
+                         _ progress: @escaping (Double) -> Void, _ finish: @escaping (Error?) -> Void) -> NoteDownloadTask
+
+    static let shared = SharedFileDownloads(
+        starter: { d, u, m, p, f in
+            let x = FileDownloader(destination: d, minimumBytes: m, onProgress: p, onFinish: f)
+            x.start(url: u)
+            return x
+        },
+        deliver: { DispatchQueue.main.async(execute: $0) })
+
+    private final class Entry {
+        var task: NoteDownloadTask?
+        var subscribers: [UUID: (progress: (Double) -> Void, finish: (Error?) -> Void)] = [:]
+    }
+
+    /// A subscriber's handle: cancelling it only removes that subscriber, the download stops with the last one.
+    private final class Subscription: NoteDownloadTask {
+        private let onCancel: () -> Void
+        init(_ onCancel: @escaping () -> Void) { self.onCancel = onCancel }
+        func cancel() { onCancel() }
+    }
+
+    private let starter: Starter
+    private let deliver: (@escaping () -> Void) -> Void
+    private var entries: [String: Entry] = [:]
+
+    init(starter: @escaping Starter, deliver: @escaping (@escaping () -> Void) -> Void) {
+        self.starter = starter
+        self.deliver = deliver
+    }
+
+    private func key(_ destination: URL) -> String { destination.standardizedFileURL.path }
+
+    func isFetching(_ destination: URL) -> Bool { entries[key(destination)] != nil }
+
+    func fetch(destination: URL, url: URL, minimumBytes: Int64, onProgress: @escaping (Double) -> Void,
+               onFinish: @escaping (Error?) -> Void) -> NoteDownloadTask {
+        let k = key(destination)
+        let id = UUID()
+        if let existing = entries[k] {
+            existing.subscribers[id] = (onProgress, onFinish)
+        } else {
+            let entry = Entry()
+            entry.subscribers[id] = (onProgress, onFinish)
+            entries[k] = entry
+            // The entry is stored before the starter runs, so a starter that finishes at once still finds it.
+            entry.task = starter(destination, url, minimumBytes, { [weak self, weak entry] fraction in
+                self?.deliver {
+                    guard let self, let entry, self.entries[k] === entry else { return }
+                    for sub in Array(entry.subscribers.values) { sub.progress(fraction) }
+                }
+            }, { [weak self, weak entry] error in
+                self?.deliver {
+                    guard let self, let entry, self.entries[k] === entry else { return }
+                    self.entries[k] = nil   // first, so a subscriber that fetches again starts a new download
+                    for sub in Array(entry.subscribers.values) { sub.finish(error) }
+                }
+            })
+        }
+        return Subscription { [weak self] in
+            guard let self, let entry = self.entries[k], entry.subscribers.removeValue(forKey: id) != nil else { return }
+            if entry.subscribers.isEmpty {
+                self.entries[k] = nil
+                entry.task?.cancel()
+            }
+        }
+    }
 }
 
 /// Downloads one file with progress. The file only appears at its destination

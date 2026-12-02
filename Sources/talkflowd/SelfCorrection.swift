@@ -23,6 +23,20 @@ import Foundation
 /// "wait, let me check" and "I like both, I mean really both" have neither and
 /// are left alone. When unsure, nothing happens.
 ///
+/// Wider rules, each as narrow: one plain word swapped after "I mean" in a
+/// closed class ("blue, I mean green"), a name the marker's full stop
+/// capitalised ("Tell John. Wait, no. Mike."), a restart after "just"/"only" or
+/// one that repeats the sentence's first word (unless the new sentence points back
+/// with "him", "it", "there"...), a negated restart ("Delete it.
+/// Wait, don't delete it, archive it." keeps the negation), the spoken commands
+/// "actually, never mind" and "wait, start over" after a clause, and a clause
+/// broken off after an article ("Can you make the, can you change the font
+/// size?"). A firm retraction, a hedge and a restatement ("Lee said she would
+/// invest $3 million. Actually, no, I think she said she would invest $4
+/// million") keeps the old sentence's opening and the new value (see
+/// bridgedRestart). "delete that" and "undo that" are only detected
+/// (`hasMarker`), for the model step; these rules never apply them.
+///
 /// Release-only (`Dictation.render(structure: true)`): a correction deletes
 /// words the live path may already have typed, and a live update may only
 /// append.
@@ -49,8 +63,8 @@ enum SelfCorrection {
             // typedRepair first: it also handles "scratch that" when only a
             // value changed, so "at 4 p.m., scratch that, 5 p.m." keeps the
             // words around the value. scratchThat drops the clause otherwise.
-            guard let next = typedRepair(tokens) ?? scratchThat(tokens) ?? restart(tokens)
-                ?? stutter(tokens) ?? hedge(tokens) else { break }
+            guard let next = typedRepair(tokens) ?? bridgedRestart(tokens) ?? scratchThat(tokens) ?? restart(tokens)
+                ?? negatedRestart(tokens) ?? falseStart(tokens) ?? stutter(tokens) ?? hedge(tokens) else { break }
             tokens = next
         }
         let result = tokens.map { $0.leading + $0.word }.joined() + trailingWhitespace(text)
@@ -71,6 +85,20 @@ enum SelfCorrection {
         return true
     }
 
+    /// Whether a correction marker, set off the way a correction is, still stands
+    /// in `text`. After `apply`, true means the rules saw a marker and left it.
+    static func hasMarker(in text: String) -> Bool {
+        !markerIndices(in: text).isEmpty
+    }
+
+    /// Token indices (as in `tokenize`) where a correction marker or spoken
+    /// command, set off the way a correction is, starts. Read-only: what
+    /// `hasMarker` checks, with positions, for `CorrectionModel`'s guard.
+    static func markerIndices(in text: String) -> [Int] {
+        let tokens = tokenize(text)
+        return tokens.indices.dropFirst().filter { !markers(at: $0, in: tokens).isEmpty || command(at: $0, in: tokens) != nil }
+    }
+
     // MARK: - Markers
 
     private struct Marker {
@@ -82,16 +110,40 @@ enum SelfCorrection {
         /// "sorry" and "actually" also open a new thought ("Paris, sorry, Tom
         /// will go instead"), so their replacement must end its clause.
         let needsClauseEnd: Bool
+        /// "blue, I mean green", "the left, sorry, the right": may swap ONE ordinary
+        /// word, under the narrow conditions of `plainSwapAllowed`.
+        var plainAtClauseEnd: Bool = false
         /// Whether an ordinary word may be swapped for another after it. "I
         /// like both, I mean really both" shows why "I mean" may not.
         var trustsPlainWords: Bool { strong || words == ["or", "rather"] || words == ["correction"] }
+        /// Firm enough for `bridgedRestart`, where a hedge ("I think she said") stands
+        /// between the marker and the restated words. Not a lone "actually" or "sorry":
+        /// both open new thoughts ("He offered 12. Actually, I think that is too low.").
+        var bridgeTrusted: Bool {
+            if strong { return true }
+            if words.contains("oh") && !words.contains("wait") { return false }
+            if words.contains("no") || words.contains("wait") { return true }
+            return words == ["i", "mean"] || words == ["i", "meant"] || words == ["correction"] || words == ["or", "rather"]
+        }
+        /// Firm enough for a restart that repeats only the sentence's first word.
+        var firm: Bool { strong || (words.contains("no") && words.contains("actually")) }
+        /// May be followed by a name that the sentence break capitalised: "Tell John. Wait, no. Mike."
+        var allowsSentenceStartName: Bool { strong }
+        /// A marker that takes something back ("actually", "wait", "no", "I mean"), as
+        /// opposed to an apology ("sorry") or an exclamation ("oh no").
+        var retracts: Bool {
+            if words.contains("oh") && !words.contains("wait") { return false }
+            return strong || words.contains("actually") || words.contains("wait") || words.contains("no")
+                || words == ["i", "mean"] || words == ["i", "meant"] || words == ["or", "rather"] || words == ["correction"]
+        }
     }
 
     /// Fixed phrases. Longest first, so "or rather" wins over "rather".
     private static let markers: [Marker] = [
         Marker(words: ["or", "rather"], strong: false, needsClauseEnd: false),
         Marker(words: ["make", "that"], strong: false, needsClauseEnd: false),
-        Marker(words: ["i", "mean"], strong: false, needsClauseEnd: false),
+        Marker(words: ["i", "meant"], strong: false, needsClauseEnd: false, plainAtClauseEnd: true),
+        Marker(words: ["i", "mean"], strong: false, needsClauseEnd: false, plainAtClauseEnd: true),
         Marker(words: ["correction"], strong: false, needsClauseEnd: false),
         Marker(words: ["rather"], strong: false, needsClauseEnd: false)
     ]
@@ -120,7 +172,8 @@ enum SelfCorrection {
         guard !words.isEmpty, words != ["no"], words != ["oh"] else { return nil }
         let hasWait = words.contains("wait")
         return Marker(words: words, strong: hasWait && words.count >= 2,
-                      needsClauseEnd: !hasWait && !words.contains("no"))
+                      needsClauseEnd: !hasWait && !words.contains("no"),
+                      plainAtClauseEnd: hasWait || !words.contains("oh"))
     }
 
     /// Words that may lead into "scratch that": "10 to 20, actually scratch
@@ -197,7 +250,13 @@ enum SelfCorrection {
                     let old = unitsBackward(from: m, in: tokens)
                     let new = unitsForward(from: after, in: tokens)
                     for n in 1...maxUnits where n <= old.count && n <= new.count {
-                        let olds = Array(old.prefix(n).reversed()), news = Array(new.prefix(n))
+                        let olds = Array(old.prefix(n).reversed())
+                        var news = Array(new.prefix(n))
+                        if n == 1, olds[0].kind == .name, news[0].kind == .other,
+                           sentenceStartName(at: news[0].range.lowerBound, old: olds[0].range.lowerBound,
+                                             marker: marker, lead: lead, tokens: tokens) {
+                            news[0] = Unit(range: news[0].range, kind: .name, norm: news[0].norm)
+                        }
                         guard aligns(olds, news, tokens: tokens, marker: marker, lead: lead) else { continue }
                         return delete(tokens, olds[0].range.lowerBound..<after)
                     }
@@ -292,8 +351,12 @@ enum SelfCorrection {
         if changedValues == 0 {
             // "There is no wait, fine" must not lose "is": the old word is set
             // off by punctuation, and nothing restates the sentence first.
-            guard changedWords.count == 1, lead == 0, marker.trustsPlainWords,
+            guard changedWords.count == 1, lead == 0,
                   tokens[old[old.count - 1].range.upperBound - 1].trailingPunctuation != nil else { return false }
+            if !marker.trustsPlainWords {
+                guard marker.plainAtClauseEnd,
+                      plainSwapAllowed(old, new, changedAt: changedWords[0], marker: marker, tokens: tokens) else { return false }
+            }
         }
         if marker.needsClauseEnd || changedName || !changedWords.isEmpty {
             let end = new[new.count - 1].range.upperBound
@@ -301,6 +364,119 @@ enum SelfCorrection {
         }
         return true
     }
+
+    /// A swap of one ordinary word after a marker that also opens new thoughts.
+    /// Deliberately narrow, since nothing here knows parts of speech:
+    /// - the changed word is the LAST unit ("the left" -> "the right", never "was good" -> "really good");
+    /// - one unit on each side only when both words are in one closed class
+    ///   ("blue, I mean green", "left, I mean right"), so "go, I mean soon" stays;
+    /// - two or three units only when every unit before the changed one is an
+    ///   article, possessive or preposition said again ("a dropdown" -> "a toggle");
+    /// - neither word is a filler or pronoun-like word ("Great job, I mean that.");
+    /// - the old phrase is not negated ("not bad, I mean good").
+    private static func plainSwapAllowed(_ old: [Unit], _ new: [Unit], changedAt index: Int, marker: Marker, tokens: [Token]) -> Bool {
+        let n = old.count
+        guard index == n - 1, n <= 3 else { return false }
+        // "Did you read the book? Actually, the movie." must not become a statement: the old
+        // phrase ends in a comma, or in the same mark the replacement ends in.
+        let oldEnd = tokens[old[n - 1].range.upperBound - 1].trailingPunctuation
+        let newEnd = tokens[new[n - 1].range.upperBound - 1].trailingPunctuation
+        guard oldEnd == "," || oldEnd == newEnd else { return false }
+        let o = old[index].norm, r = new[index].norm
+        guard !plainSwapStop.contains(o), !plainSwapStop.contains(r) else { return false }
+        // "sorry" alone is just as often an apology ("Thanks for the gift. Sorry, the delay."):
+        // after it, only a swap inside one closed class counts ("the left, sorry, the right").
+        if !marker.retracts {
+            guard plainClasses.contains(where: { $0.contains(o) && $0.contains(r) }) else { return false }
+        }
+        if n == 1 {
+            guard plainClasses.contains(where: { $0.contains(o) && $0.contains(r) }) else { return false }
+        } else {
+            guard old[..<index].allSatisfy({ $0.kind == .other && anchorWords.contains($0.norm) }) else { return false }
+        }
+        let before = old[0].range.lowerBound - 1
+        if before >= 0, isNegation(tokens[before].norm) { return false }
+        return true
+    }
+
+    private static func isNegation(_ word: String) -> Bool {
+        word == "not" || word == "never" || word == "no" || word.hasSuffix("n't") || word.hasSuffix("n\u{2019}t")
+    }
+
+    private static let plainClasses: [Set<String>] = [
+        ["red", "orange", "yellow", "green", "blue", "purple", "pink", "black", "white", "gray", "grey", "brown", "gold", "silver"],
+        ["left", "right", "top", "bottom", "up", "down", "front", "back", "above", "below", "inside", "outside",
+         "north", "south", "east", "west"],
+        ["big", "bigger", "small", "smaller", "large", "larger", "tiny", "huge", "short", "shorter", "long", "longer",
+         "wide", "wider", "narrow", "narrower", "tall", "taller", "high", "higher", "low", "lower"],
+        ["first", "second", "third", "last", "next", "previous"],
+        ["more", "less", "fewer"]
+    ]
+    private static let anchorWords: Set<String> = [
+        "a", "an", "the", "my", "our", "your", "their", "his", "its", "this", "these", "those",
+        "on", "in", "at", "to", "for", "with", "from", "into", "onto"
+    ]
+    private static let plainSwapStop: Set<String> = [
+        "that", "this", "it", "so", "too", "yes", "yeah", "no", "okay", "ok", "sure", "well", "really", "very",
+        "just", "again", "though", "anyway", "either", "now", "then", "here", "there", "please", "thanks",
+        "same", "other", "one", "ones", "rest", "thing", "things", "stuff", "whole", "lot"
+    ]
+
+    /// "Tell John. Wait, no. Mike.": the marker ended a sentence, so the name
+    /// after it starts one and its capital looks like grammar. Only a given name
+    /// from a closed list replaces another, only after a marker that is plainly
+    /// a retraction, never after a greeting, thanks or sign-off.
+    private static func sentenceStartName(at index: Int, old: Int, marker: Marker, lead: Int, tokens: [Token]) -> Bool {
+        let token = tokens[index]
+        // Positive evidence, not a stop list: both are given names from one closed list
+        // ("Tell John. Wait, no. Mike."). "Phew", "Lunch" or "Congrats" never are.
+        guard givenNames.contains(token.norm), givenNames.contains(tokens[old].norm) else { return false }
+        // The old name is one capitalised word, not the end of a longer one ("Main Street").
+        if old > 0, !isSentenceStart(tokens, old - 1), tokens[old - 1].word.first?.isUppercase == true { return false }
+        // Not a greeting, thanks or sign-off: "Hi Tom.", "Thanks, Kevin.", "Love you, Mom."
+        if socialOpeners.contains(tokens[clauseStart(tokens, before: old)].norm) { return false }
+        // Both end their sentence with a full stop, or the new one ends the text.
+        guard tokens[old].trailingPunctuation == ".",
+              token.trailingPunctuation == "." || (token.trailingPunctuation == nil && index == tokens.count - 1) else { return false }
+        guard lead == 0, marker.allowsSentenceStartName, isSentenceStart(tokens, index),
+              !token.leading.contains("\n"), token.word.first?.isUppercase == true else { return false }
+        return true
+    }
+
+    private static let socialOpeners: Set<String> = [
+        "hi", "hey", "hello", "dear", "thanks", "thank", "bye", "goodbye", "love", "good", "cheers",
+        "congrats", "congratulations", "welcome", "sorry", "morning", "night", "yo"
+    ]
+
+    /// Unambiguous given names: none is also an everyday word (no Will, Mark, Rose, Grace,
+    /// May, Hope, Jack, Frank, Bill, Ray, Joy, June, April, Ivy, Holly, Penny, Dawn, Chase).
+    private static let givenNames: Set<String> = [
+        "aaron", "abigail", "adam", "ahmed", "aiden", "aisha", "alan", "albert", "alex", "alexander", "ali",
+        "alice", "amanda", "amelia", "amit", "amy", "ana", "ananya", "andrea", "andrew", "andy", "angela",
+        "anna", "anne", "anthony", "arjun", "ashley", "ava", "barbara", "beth", "ben", "benjamin", "betty",
+        "bob", "brad", "brandon", "brenda", "brian", "bruce", "bryan", "caleb", "carlos", "carmen", "carol",
+        "carolyn", "catherine", "charles", "charlotte", "chen", "cheryl", "chloe", "chris", "christina",
+        "christine", "claire", "cynthia", "dan", "daniel", "dave", "david", "deborah", "dennis", "derek",
+        "diana", "diane", "diego", "donna", "doris", "dylan", "edward", "elena", "elijah", "elizabeth",
+        "ella", "ellie", "emily", "emma", "eric", "erica", "erin", "ethan", "eva", "evelyn", "ezra",
+        "fatima", "gabriel", "gary", "george", "gloria", "greg", "gregory", "hannah", "harold", "heather",
+        "helen", "henry", "hiroshi", "ian", "isaac", "isabella", "jacob", "jake", "james", "jane", "janet",
+        "janice", "jason", "jeff", "jeffrey", "jennifer", "jenny", "jeremy", "jerry", "jessica", "jill",
+        "jim", "joan", "joe", "john", "jonathan", "jordan", "jose", "joseph", "josh", "joshua", "joyce",
+        "juan", "judith", "julia", "julian", "julie", "justin", "karen", "kate", "katherine", "kathleen",
+        "katie", "keith", "kelly", "kenji", "kevin", "kim", "kimberly", "kyle", "larry", "laura", "lauren",
+        "lawrence", "leah", "leo", "liam", "linda", "lisa", "logan", "lucas", "lucia", "lucy", "luis",
+        "madison", "marcus", "margaret", "maria", "marie", "martha", "mary", "mateo", "matt", "matthew",
+        "maya", "megan", "mei", "melissa", "mia", "michael", "michelle", "miguel", "mike", "mohammed",
+        "monica", "muhammad", "nancy", "natalie", "nathan", "neil", "nicholas", "nick", "nicole", "nina",
+        "noah", "nora", "oliver", "olivia", "omar", "owen", "pamela", "patricia", "patrick", "paul",
+        "paula", "peter", "priya", "priyanka", "rachel", "rahul", "raj", "ravi", "raymond", "rebecca",
+        "richard", "robert", "roger", "ronald", "ruth", "ryan", "samantha", "samuel", "sam", "sandra",
+        "sanjay", "sara", "sarah", "scott", "sean", "sebastian", "sharon", "shirley", "sofia", "sophia",
+        "sophie", "stephanie", "stephen", "steve", "steven", "susan", "tara", "teresa", "thomas", "tim",
+        "timothy", "tina", "todd", "tom", "tony", "trevor", "tyler", "vanessa", "victoria", "vikram",
+        "vincent", "walter", "wei", "wendy", "william", "yuki", "zachary", "zoe"
+    ]
 
     private static let leadIns: [[String]] = [
         ["let's", "make", "that"], ["let's", "make", "it"], ["make", "that"], ["make", "it"],
@@ -323,27 +499,220 @@ enum SelfCorrection {
         return 0
     }
 
+    private static let restartSkips: Set<String> = ["just", "only"]
+
+    /// Words after which a verb is an instruction: "I want you to refactor", "please send", "let's ship".
+    private static let instructionSlots: Set<String> = ["to", "please", "let's", "lets", "i'll", "we'll", "should", "must"]
+
     /// "I went home, I mean I went to the office": the words after the marker
     /// restart the clause, repeating at least two of its words from where they
     /// first appeared. Everything from that point through the marker goes.
     private static func restart(_ tokens: [Token]) -> [Token]? {
         for m in tokens.indices {
-            for (_, markerEnd) in markers(at: m, in: tokens) {
+            for (marker, markerEnd) in markers(at: m, in: tokens) {
                 let after = skipNegation(at: markerEnd, before: m, in: tokens)
-                guard after + 1 < tokens.count, !tokens[after + 1].leading.contains("\n") else { continue }
-                let opening = [tokens[after].norm, tokens[after + 1].norm]
                 let start = max(clauseStart(tokens, before: m - 1), m - 12)
-                var p = m - 2
-                while p >= start {
-                    if tokens[p].norm == opening[0], tokens[p + 1].norm == opening[1], tokens[p].trailingPunctuation == nil {
-                        return delete(tokens, p..<after)
-                    }
-                    p -= 1
+                // 1. Unchanged: the first two words after the marker were said earlier in the sentence.
+                if let p = repeated(at: after, from: start, before: m, in: tokens) {
+                    return delete(tokens, p..<after)
+                }
+                // 2. "the whole file. Actually, just refactor the render function": the
+                //    restart is one "just"/"only" in; that word is kept.
+                if marker.retracts, after + 1 < tokens.count, restartSkips.contains(tokens[after].norm),
+                   tokens[m - 1].trailingPunctuation != "?",
+                   !anchorWords.contains(tokens[after + 1].norm), !stutterWords.contains(tokens[after + 1].norm),
+                   let p = repeated(at: after + 1, from: start, before: m, in: tokens),
+                   tokens[p + 1].trailingPunctuation == nil, p + 2 < m,
+                   isSentenceStart(tokens, p) || instructionSlots.contains(tokens[p - 1].norm) {
+                    return delete(tokens, p..<after)
+                }
+                // 3. "First fix the tests. Wait, no, first pull the latest changes": after
+                //    a firm marker, the new clause opens with the old sentence's first word.
+                //    Not when the new sentence points back ("Ask Tom. Wait, no, ask him
+                //    tomorrow."): the old sentence, which this deletes, holds what it means.
+                let s = clauseStart(tokens, before: m - 1)
+                if marker.firm, after + 1 < tokens.count, !tokens[after + 1].leading.contains("\n"),
+                   m - s >= 2, m - s <= 12, tokens[m - 1].trailingPunctuation != nil,
+                   tokens[after].norm == tokens[s].norm, !runWords.contains(tokens[s].norm),
+                   !refersBack(from: after + 1, in: tokens) {
+                    return delete(tokens, s..<after)
                 }
             }
         }
         return nil
     }
+
+    private static let bridgeOpeners: [[String]] = [["i", "think"], ["i", "believe"], ["i", "guess"], ["i", "mean"], ["i", "meant"]]
+    private static let bridgeSubjects: Set<String> = ["he", "she", "they", "we", "you"]
+    private static let bridgeReportVerbs: Set<String> = ["said", "says", "told"]
+    private static let bridgeTellObjects: Set<String> = ["me", "us", "you", "them", "him", "her"]
+    private static let reportingVerbs: Set<String> = ["said", "says", "told", "mentioned"]
+
+    /// The hedge between a retraction and the restated words, at `index`: "I think",
+    /// "she said", "I think he told us", "I believe she said that". Grammar, all from
+    /// closed lists: [opener] [subject + said/says/told (+ me/us/... after told)]
+    /// ["that" after either], at least one word. Each word may end in a comma only,
+    /// and no line break inside. `reports` is true when it has the subject + verb part.
+    private static func bridge(at index: Int, in tokens: [Token]) -> (count: Int, reports: Bool)? {
+        var i = index
+        func matches(_ words: [String]) -> Bool {
+            i + words.count <= tokens.count && tokens[i..<(i + words.count)].map(\.norm) == words
+        }
+        if let opener = bridgeOpeners.first(where: matches) { i += opener.count }
+        var reports = false
+        if i + 1 < tokens.count, bridgeSubjects.contains(tokens[i].norm), bridgeReportVerbs.contains(tokens[i + 1].norm) {
+            reports = true
+            i += 2
+            if tokens[i - 1].norm == "told" {
+                guard i < tokens.count, bridgeTellObjects.contains(tokens[i].norm) else { return nil }
+                i += 1
+            }
+        }
+        if i > index, i < tokens.count, tokens[i].norm == "that" { i += 1 }
+        guard i > index else { return nil }
+        for k in index..<i {
+            if let p = tokens[k].trailingPunctuation, p != "," { return nil }
+            if k > index, tokens[k].leading.contains("\n") { return nil }
+        }
+        return (i - index, reports)
+    }
+
+    /// "Lee said that she would invest $3 million. Actually, no, I think she said she would
+    /// invest $4 million, and ...": after a firm retraction and a hedge (`bridge`), the
+    /// speaker says two or more words of the retracted sentence again, unchanged, and then
+    /// a different value of the same kind (a number for a number, a day for a day, a name
+    /// for a name). Everything from those words in the old sentence through the hedge goes,
+    /// so what came before them ("Lee said that") and everything after the new value stay.
+    /// An "actually" said again just after the new value ("$4 million actually for 10%")
+    /// goes too. Never after a question, never when the hedge reports ("she said") but the
+    /// old sentence reported nothing, never across a line break.
+    private static func bridgedRestart(_ tokens: [Token]) -> [Token]? {
+        for m in tokens.indices {
+            for (marker, markerEnd) in markers(at: m, in: tokens) where marker.bridgeTrusted {
+                let mark = tokens[m - 1].trailingPunctuation
+                guard mark != "?", mark != nil || marker.strong else { continue }
+                guard let bridge = bridge(at: markerEnd, in: tokens) else { continue }
+                let j = markerEnd + bridge.count
+                let s = clauseStart(tokens, before: m - 1)
+                let lowest = max(s, m - 12)
+                guard m - 3 >= lowest else { continue }
+                for p in stride(from: m - 3, through: lowest, by: -1) {
+                    // Two or more words said again, with no punctuation inside either copy.
+                    var k = 0
+                    while p + k < m, j + k < tokens.count,
+                          tokens[p + k].trailingPunctuation == nil, tokens[j + k].trailingPunctuation == nil,
+                          !tokens[j + k].leading.contains("\n"),
+                          tokens[p + k].norm == tokens[j + k].norm { k += 1 }
+                    guard k >= 2, p + k < m, j + k < tokens.count else { continue }
+                    // Then a changed value of the same kind.
+                    guard let old = unitsForward(from: p + k, in: tokens).first,
+                          let new = unitsForward(from: j + k, in: tokens).first,
+                          old.kind != .other, old.kind == new.kind, old.norm != new.norm,
+                          old.range.upperBound <= m else { continue }
+                    if bridge.reports, !tokens[s..<p].contains(where: { reportingVerbs.contains($0.norm) }) { continue }
+                    guard !tokens[(p + 1)..<new.range.upperBound].contains(where: { $0.leading.contains("\n") }) else { continue }
+                    var result = delete(tokens, p..<j)
+                    let shift = j - p
+                    var f = new.range.upperBound
+                    for _ in 0..<3 where f < tokens.count {
+                        if tokens[f].leading.contains("\n") || tokens[f - 1].trailingPunctuation != nil { break }
+                        if tokens[f].norm == "actually", tokens[f].trailingPunctuation == nil || tokens[f].trailingPunctuation == "," {
+                            result = delete(result, (f - shift)..<(f - shift + 1))
+                            break
+                        }
+                        f += 1
+                    }
+                    return result
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Whether the sentence from `index` to its end (or a line break) uses a word that
+    /// points back to something said before it ("ask him", "move it", "meet there").
+    /// Anywhere in it, not just after the repeated word: "Ask Tom. Wait, no, ask Sarah
+    /// to call him." loses Tom too. Measured on 70 probe sentences: no existing
+    /// --streamtest case or golden entry changes.
+    private static func refersBack(from index: Int, in tokens: [Token]) -> Bool {
+        var k = index
+        while k < tokens.count, !tokens[k].leading.contains("\n") {
+            if backReferences.contains(tokens[k].norm.replacingOccurrences(of: "\u{2019}", with: "'")) { return true }
+            if tokens[k].endsSentence { break }
+            k += 1
+        }
+        return false
+    }
+
+    /// Words that point back, so the restart that drops a whole sentence leaves it
+    /// alone. Third person only: "me", "us", "you" and "here" point at the speaker, not
+    /// at the old sentence.
+    private static let backReferences: Set<String> = [
+        "he", "him", "his", "himself", "she", "her", "hers", "herself", "it", "its", "itself",
+        "they", "them", "their", "theirs", "themselves",
+        "he's", "she's", "it's", "they're", "they've", "he'll", "she'll", "it'll", "they'll", "he'd", "she'd", "they'd",
+        "that", "that's", "this", "these", "those", "one", "ones", "there", "both"
+    ]
+
+    /// Where the two words at `index` were first said: between `start` and the
+    /// marker at `m`, not across punctuation after the first of them.
+    private static func repeated(at index: Int, from start: Int, before m: Int, in tokens: [Token]) -> Int? {
+        guard index + 1 < tokens.count, !tokens[index + 1].leading.contains("\n") else { return nil }
+        var p = m - 2
+        while p >= start {
+            if tokens[p].norm == tokens[index].norm, tokens[p + 1].norm == tokens[index + 1].norm,
+               tokens[p].trailingPunctuation == nil {
+                return p
+            }
+            p -= 1
+        }
+        return nil
+    }
+
+    /// "Delete the old migration. Wait, don't delete it, just rename it.": the user
+    /// negates the verb that opened the sentence before the marker, then says what
+    /// to do instead. Only the old sentence and the marker go: the negation is the
+    /// instruction and stays ("Don't delete it, just rename it.").
+    private static func negatedRestart(_ tokens: [Token]) -> [Token]? {
+        for m in tokens.indices {
+            for (_, markerEnd) in markers(at: m, in: tokens) {
+                guard tokens[m - 1].trailingPunctuation != nil else { continue }
+                let s = clauseStart(tokens, before: m - 1)
+                guard m - s >= 2, m - s <= 12 else { continue }
+                let verb = ["let's", "lets", "please"].contains(tokens[s].norm) ? s + 1 : s
+                guard verb < m else { continue }
+                var v = markerEnd
+                if v < tokens.count, ["don't", "dont", "don\u{2019}t"].contains(tokens[v].norm) {
+                    v += 1
+                } else if v + 1 < tokens.count, tokens[v].norm == "do", tokens[v + 1].norm == "not" {
+                    v += 2
+                } else { continue }
+                guard v < tokens.count, tokens[v].norm == tokens[verb].norm else { continue }
+                // Positive evidence that the old instruction itself is negated: the same object again,
+                // as a pronoun ("don't delete it") or the same two words ("don't bring the charger").
+                // "Go ahead and explore. Actually, don't go too far" only qualifies it.
+                var o = v + 1
+                if o < tokens.count, objectPronouns.contains(tokens[o].norm) {
+                    o += 1
+                } else if o + 1 < tokens.count, verb + 2 < m,
+                          tokens[o].norm == tokens[verb + 1].norm, tokens[o + 1].norm == tokens[verb + 2].norm,
+                          tokens[o].trailingPunctuation == nil {
+                    o += 2
+                } else { continue }
+                // At most one more word ("yet"), then the clause ends: "don't have it too strong" qualifies.
+                var k = o - 1
+                if tokens[k].trailingPunctuation == nil, o < tokens.count, negationTails.contains(tokens[o].norm) { k = o }
+                guard let p = tokens[k].trailingPunctuation, ",;.!".contains(p),
+                      !tokens[(markerEnd + 1)...k].contains(where: { $0.leading.contains("\n") }) else { continue }
+                // Only the old sentence and the marker go; "Don't delete it, just rename it." stays.
+                return delete(tokens, s..<markerEnd)
+            }
+        }
+        return nil
+    }
+
+    private static let objectPronouns: Set<String> = ["it", "that", "this", "them", "these", "those", "him", "her", "us", "me"]
+    private static let negationTails: Set<String> = ["yet", "now", "anymore", "again", "today"]
 
     /// "a short, actually no not a short, we'll add a long one": after the
     /// marker, "not" plus the very words just before it (ending in
@@ -362,6 +731,56 @@ enum SelfCorrection {
 
     private static let retractVerbs: Set<String> = ["scratch", "strike", "ignore", "disregard"]
 
+    /// Newer retract commands. Unlike scratch that they are everyday instructions
+    /// ("look at the last commit, undo that, and rerun the tests"), so only "never
+    /// mind" and "start over" ever drop a clause, they never act as markers for
+    /// the other rules, and they need more than punctuation: see `scratchThat`.
+    private static let commandRetracts: [[String]] = [
+        ["never", "mind"], ["nevermind"], ["start", "over"], ["delete", "that"], ["undo", "that"]
+    ]
+
+    /// "actually" and "wait" mark a retraction; "oh", "so", "okay" do not ("Oh, never mind, it's fine").
+    private static let retractSignals: Set<String> = ["actually", "wait"]
+
+    /// A command at `index`, with optional filler leads, set off the way `scratch`
+    /// requires and followed by punctuation ("never mind the dog" is not one).
+    /// Returns the number of tokens it spans, the phrase, and whether a lead was
+    /// "actually" or "wait".
+    private static func command(at index: Int, in tokens: [Token]) -> (count: Int, phrase: [String], retractLead: Bool)? {
+        guard index > 0 else { return nil }
+        var leadWords: [String] = []
+        var i = index
+        while i < tokens.count, leadWords.count < 3, retractLeads.contains(tokens[i].norm),
+              i == index || !tokens[i].leading.contains("\n") {
+            leadWords.append(tokens[i].norm)
+            i += 1
+        }
+        for phrase in commandRetracts where i + phrase.count <= tokens.count {
+            let span = tokens[i..<(i + phrase.count)]
+            guard span.map(\.norm) == phrase,
+                  i == index || !tokens[i].leading.contains("\n"),
+                  !span.dropFirst().contains(where: { $0.leading.contains("\n") }),
+                  tokens[i + phrase.count - 1].trailingPunctuation != nil else { continue }
+            let setOff = !leadWords.isEmpty || tokens[index - 1].trailingPunctuation != nil
+            guard setOff else { return nil }
+            return (leadWords.count + phrase.count, phrase, leadWords.contains { retractSignals.contains($0) })
+        }
+        return nil
+    }
+
+    private static let requestOpeners: Set<String> = ["please", "let's", "lets", "i'll", "we'll", "i'd", "we'd"]
+
+    /// Words that open a subordinate clause: "If it fails, start over" is an instruction.
+    private static let subordinators: Set<String> = [
+        "if", "when", "whenever", "once", "unless", "until", "till", "while", "after", "before", "because",
+        "since", "as", "though", "although", "where", "wherever", "whether"
+    ]
+
+    /// Whether `range` holds a word that is not just a filler lead ("Oh, never mind").
+    private static func hasContent(_ tokens: [Token], _ range: Range<Int>) -> Bool {
+        tokens[range].contains { !retractLeads.contains($0.norm) }
+    }
+
     /// "let's do it tomorrow, scratch that (or strike / ignore / disregard that),
     /// let's do it Monday": drops the
     /// clause before the marker. "scratch that" must be set off by punctuation
@@ -369,17 +788,76 @@ enum SelfCorrection {
     /// follow it to be what was meant instead.
     private static func scratchThat(_ tokens: [Token]) -> [Token]? {
         for m in tokens.indices.dropFirst() {
-            guard let marker = scratch(at: m, in: tokens) else { continue }
-            var end = m + marker.words.count
-            // "scratch that, scratch that" is one command said twice.
-            while end + 2 < tokens.count, retractVerbs.contains(tokens[end].norm), tokens[end + 1].norm == "that",
-                  !tokens[end].leading.contains("\n") { end += 2 }
-            guard end < tokens.count, !tokens[end].leading.contains("\n") else { continue }
-            var start = m - 1
-            while start > 0, tokens[start - 1].trailingPunctuation == nil, !tokens[start].leading.contains("\n") {
-                start -= 1
+            if let marker = scratch(at: m, in: tokens) {
+                var end = m + marker.words.count
+                // "scratch that, scratch that" is one command said twice.
+                while end + 2 < tokens.count, retractVerbs.contains(tokens[end].norm), tokens[end + 1].norm == "that",
+                      !tokens[end].leading.contains("\n") { end += 2 }
+                guard end < tokens.count, !tokens[end].leading.contains("\n") else { continue }
+                let start = retractStart(tokens, before: m)
+                guard hasContent(tokens, start..<m) else { continue }
+                return delete(tokens, start..<end)
             }
-            return delete(tokens, start..<end)
+            if let cmd = command(at: m, in: tokens) {
+                let end = m + cmd.count
+                guard end < tokens.count, !tokens[end].leading.contains("\n") else { continue }
+                let start = retractStart(tokens, before: m)
+                guard cmd.retractLead, hasContent(tokens, start..<m), !subordinators.contains(tokens[start].norm) else { continue }
+                switch cmd.phrase {
+                case ["never", "mind"], ["nevermind"]:
+                    // Only a question or a request is taken back ("Rust? Actually, never mind, keep it
+                    // in Swift."); a greeting or thanks is not ("Hi team. Actually, never mind, ...").
+                    guard tokens[m - 1].trailingPunctuation == "?" || requestOpeners.contains(tokens[start].norm) else { continue }
+                    return delete(tokens, start..<end)
+                case ["start", "over"]:
+                    // "Let's ship today, wait, start over, let's ship tomorrow": the clause is said
+                    // again, opening with the same two words but not repeated word for word.
+                    let length = m - start
+                    guard length >= 2, end + 1 < tokens.count, !tokens[end + 1].leading.contains("\n"),
+                          tokens[end].norm == tokens[start].norm, tokens[end + 1].norm == tokens[start + 1].norm else { continue }
+                    let repeatsAll = end + length <= tokens.count
+                        && tokens[end..<(end + length)].map(\.norm) == tokens[start..<m].map(\.norm)
+                    guard !repeatsAll else { continue }
+                    return delete(tokens, start..<end)
+                default:
+                    // "delete that", "undo that": everyday editor instructions ("Select the first row,
+                    // delete that, select the next row"). Detected for the model step, never applied here.
+                    continue
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The first token of the clause that ends right before `m` (today's walk-back loop, extracted).
+    private static func retractStart(_ tokens: [Token], before m: Int) -> Int {
+        var start = m - 1
+        while start > 0, tokens[start - 1].trailingPunctuation == nil, !tokens[start].leading.contains("\n") {
+            start -= 1
+        }
+        return start
+    }
+
+    /// Articles and possessives never end a phrase, so a comma right after one is
+    /// a broken-off clause. Bare "a" is left out: "plan A, plan B" is a label.
+    private static let danglers: Set<String> = ["an", "the", "my", "our", "your", "their", "its"]
+
+    /// "Can you make the, can you change the font size?": a clause broken off after
+    /// an article or possessive, then begun again with its first two words.
+    private static func falseStart(_ tokens: [Token]) -> [Token]? {
+        for d in tokens.indices where tokens[d].trailingPunctuation == "," && danglers.contains(tokens[d].norm)
+            && tokens[d].word.first?.isLowercase == true {
+            var f = d
+            while f > 0, tokens[f - 1].trailingPunctuation == nil, !tokens[f].leading.contains("\n") { f -= 1 }
+            guard d - f >= 2, d - f <= 7, d + 2 < tokens.count,
+                  !tokens[d + 1].leading.contains("\n"), !tokens[d + 2].leading.contains("\n"),
+                  tokens[d + 1].norm == tokens[f].norm, tokens[d + 2].norm == tokens[f + 1].norm,
+                  // "Search for the, search for an": the same words again with another article is a
+                  // list of words, not a restart. A real restart changes something before the slot
+                  // ("Can you make the, can you change ...").
+                  (d + 1 + (d - f) > tokens.count
+                      || tokens[(d + 1)..<(d + 1 + (d - f))].map(\.norm) != tokens[f..<d].map(\.norm)) else { continue }
+            return delete(tokens, f..<(d + 1))
         }
         return nil
     }

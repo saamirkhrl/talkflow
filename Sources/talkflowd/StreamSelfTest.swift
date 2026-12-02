@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import CoreGraphics
 import Security
@@ -117,6 +118,7 @@ enum StreamSelfTest {
         runReleaseSplitCases()
         runEmailAndListCases()
         runSelfCorrectionCases()
+        runCorrectionModelCases()
         runInsertOnceCases()
         runWritingStyleCases()
         runLanguageCases()
@@ -128,6 +130,16 @@ enum StreamSelfTest {
         runPermissionGrantCases()
         runOnboardingProgressCases()
         runEffortlessSetupCases()
+        runOnboardingV2Cases()
+        report("case: app location and the guide panel placement")
+        OnboardingGuideChecks.run { check($0, $1, $2) }
+        runActivityGridCases()
+        runHomeInsightsCases()
+        runOverlayCases()
+        report("case: bounded live updates (long holds)")
+        LongHoldChecks.run { check($0, $1, $2) }
+        report("case: the live engine starts on demand and stops when idle")
+        LiveEngineChecks.run { check($0, $1, $2) }
         report(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
         exit(failures == 0 ? 0 : 1)
     }
@@ -607,7 +619,172 @@ enum StreamSelfTest {
             // Collapsing would need "three coffees", an insertion; "Order
             // three." would drop a word the user meant. Left alone.
             ("Order two coffees, make that three.", "Order two coffees, make that three."),
-            ("I would like a coffee.", "I would like a coffee.")
+            ("I would like a coffee.", "I would like a coffee."),
+            // Widened rules: plain swaps, sentence-start names, commands, restarts, false starts.
+            ("Make the button blue, I mean green.", "Make the button green."),
+            ("Put the logo on the left, sorry, the right.", "Put the logo on the right."),
+            ("Use a dropdown, actually no, a toggle.", "Use a toggle."),
+            ("Tell John. Wait, no. Mike.", "Tell Mike."),
+            ("I want you to refactor the whole file. Actually, just refactor the render function.", "I want you to just refactor the render function."),
+            ("Can you rewrite this in Rust? Actually, never mind, keep it in Swift.", "Keep it in Swift."),
+            ("First fix the tests. Wait, no, first pull the latest changes.", "First pull the latest changes."),
+            // Restart rule 3 leaves a new sentence that points back alone: deleting the old one loses what "him"/"it"/"there" means.
+            ("Ask Tom. Wait, no, ask him tomorrow.", "Ask Tom. Wait, no, ask him tomorrow."),
+            ("Move the meeting. Wait, no, move it to Friday.", "Move the meeting. Wait, no, move it to Friday."),
+            ("Call Sarah. Wait, no, call her after lunch.", "Call Sarah. Wait, no, call her after lunch."),
+            ("Ping the team. Actually, no, ping them on Slack.", "Ping the team. Actually, no, ping them on Slack."),
+            ("Send the report to Tom. Wait, no, send it to Sarah.", "Send the report to Tom. Wait, no, send it to Sarah."),
+            ("Book the flight. Wait, no, book that tomorrow.", "Book the flight. Wait, no, book that tomorrow."),
+            ("Open the file. Wait, no, open this one.", "Open the file. Wait, no, open this one."),
+            ("Check the logs. Wait, no, check those first.", "Check the logs. Wait, no, check those first."),
+            ("Meet at the cafe. Wait, no, meet there at noon.", "Meet at the cafe. Wait, no, meet there at noon."),
+            ("Ask Tom. Wait, no, ask Sarah to call him.", "Ask Tom. Wait, no, ask Sarah to call him."),
+            ("Text Anna. Wait, no, text her husband.", "Text Anna. Wait, no, text her husband."),
+            ("Book a table. Wait, no, book one for six.", "Book a table. Wait, no, book one for six."),
+            ("Review the PR. Wait, no, review these later.", "Review the PR. Wait, no, review these later."),
+            ("Ask Tom. Wait, no. Ask him tomorrow.", "Ask Tom. Wait, no. Ask him tomorrow."),
+            ("Ask Tom to call. Wait, no, ask him to text.", "Ask Tom to call. Wait, no, ask him to text."),
+            ("Call Tom and Sarah. Wait, no, call both tomorrow.", "Call Tom and Sarah. Wait, no, call both tomorrow."),
+            ("Ask Tom. Wait, no, ask if he\u{2019}s free.", "Ask Tom. Wait, no, ask if he\u{2019}s free."),
+            // Still corrected: nothing in the new sentence points back.
+            ("Ask Tom. Wait, no, ask Sarah.", "Ask Sarah."),
+            ("Tell Mike. Wait, no, tell Sarah instead.", "Tell Sarah instead."),
+            ("Call Tom. Actually, no, call Sarah tomorrow.", "Call Sarah tomorrow."),
+            ("Email the client. Wait, no, email the designer.", "Email the designer."),
+            ("Move the meeting. Wait, no, move the call to Friday.", "Move the call to Friday."),
+            ("Meet at the cafe. Wait, no, meet here.", "Meet here."),
+            ("Ping the team. Actually, no, ping the whole company.", "Ping the whole company."),
+            ("It works on Mac. Wait, no, it fails on Linux.", "It fails on Linux."),
+            ("Delete the old migration. Wait, don't delete it, just rename it.", "Don't delete it, just rename it."),
+            ("Can you make the, can you change the font size?", "Can you change the font size?"),
+            ("Let's ship today, start over, let's ship tomorrow.", "Let's ship today, start over, let's ship tomorrow."),
+            ("Turn left, I mean right.", "Turn right."),
+            ("Make it bigger, sorry, smaller.", "Make it smaller."),
+            ("I'll have the soup, actually, the salad.", "I'll have the salad."),
+            ("Order the pasta, I meant the pizza.", "Order the pizza."),
+            ("Tell John. Wait, no. Tell Mike.", "Tell Mike."),
+            ("I'll go, wait no, I'll stay.", "I'll stay."),
+            ("Delete it. Actually, don't delete it, archive it.", "Don't delete it, archive it."),
+            ("Can you rewrite this in Rust? Never mind, keep it in Swift.", "Can you rewrite this in Rust? Never mind, keep it in Swift."),
+            ("Make it blue, undo that, make it green.", "Make it blue, undo that, make it green."),
+            ("So, can you make the, can you change the font size?", "So, can you change the font size?"),
+            ("We should go, I mean soon.", "We should go, I mean soon."),
+            ("Great job, I mean that.", "Great job, I mean that."),
+            ("It's not red, I mean blue.", "It's not red, I mean blue."),
+            ("Tell John. Sorry. Mike.", "Tell John. Sorry. Mike."),
+            ("Ask John. Wait, no. Thanks.", "Ask John. Wait, no. Thanks."),
+            ("I'm tired. Actually, I'm going to bed.", "I'm tired. Actually, I'm going to bed."),
+            ("What are you looking at, what are you doing?", "What are you looking at, what are you doing?"),
+            ("Look at the last commit, undo that, and rerun the tests.", "Look at the last commit, undo that, and rerun the tests."),
+            ("If it fails, start over, then check the logs.", "If it fails, start over, then check the logs."),
+            ("Oh, never mind, it's fine.", "Oh, never mind, it's fine."),
+            ("Okay, actually never mind, it's fine.", "Okay, actually never mind, it's fine."),
+            ("I'll call him, never mind.", "I'll call him, never mind."),
+            ("It's raining, never mind, we'll go anyway.", "It's raining, never mind, we'll go anyway."),
+            ("We need to start over from scratch.", "We need to start over from scratch."),
+            ("Please delete that file.", "Please delete that file."),
+            ("Thanks for the gift, sorry, the late reply.", "Thanks for the gift, sorry, the late reply."),
+            ("Let's ship today, wait, start over, let's ship tomorrow.", "Let's ship tomorrow."),
+            ("Delete the branch. Wait, don't delete it yet, we still need it.", "Don't delete it yet, we still need it."),
+            ("Bring the charger. Wait, don't bring the charger, I have one.", "Don't bring the charger, I have one."),
+            ("Review the PR. Actually, only review the tests.", "Only review the tests."),
+            // Fix round 1: ordinary dictation the widened rules must leave alone.
+            ("We have plan A, we have plan B.", "We have plan A, we have plan B."),
+            ("Pick option A, pick option B, or skip both.", "Pick option A, pick option B, or skip both."),
+            ("If it's type A, if it's type B, do nothing.", "If it's type A, if it's type B, do nothing."),
+            ("I got an A, I got a B, and a C in chemistry.", "I got an A, I got a B, and a C in chemistry."),
+            ("You can take route A, you can take route B.", "You can take route A, you can take route B."),
+            ("Use vitamin A, use vitamin C too.", "Use vitamin A, use vitamin C too."),
+            ("Fix bug A, fix bug B, then deploy.", "Fix bug A, fix bug B, then deploy."),
+            ("we have plan a, we have plan b.", "we have plan a, we have plan b."),
+            ("If it fails, start over, if it works, ship it.", "If it fails, start over, if it works, ship it."),
+            ("If you get lost, start over, if you get stuck, call me.", "If you get lost, start over, if you get stuck, call me."),
+            ("When you're done, delete that, when you're not, keep it.", "When you're done, delete that, when you're not, keep it."),
+            ("Select the first row, delete that, select the next row.", "Select the first row, delete that, select the next row."),
+            ("Go to line 5, delete that, go to line 10.", "Go to line 5, delete that, go to line 10."),
+            ("Close the tab, undo that, close the window.", "Close the tab, undo that, close the window."),
+            ("Make it blue, wait, undo that, make it green.", "Make it blue, wait, undo that, make it green."),
+            ("Clear the board, start over, clear the scores.", "Clear the board, start over, clear the scores."),
+            ("Read the intro, wait, start over, read the intro again.", "Read the intro, wait, start over, read the intro again."),
+            ("Come in. Oh, never mind the mess, it's fine.", "Come in. Oh, never mind the mess, it's fine."),
+            ("Thanks for coming. Oh, never mind the dog, he's friendly.", "Thanks for coming. Oh, never mind the dog, he's friendly."),
+            ("We got the deal. So never mind the old plan, we're going ahead.", "We got the deal. So never mind the old plan, we're going ahead."),
+            ("Oh dear, you lost your keys. Never mind, we'll find them.", "Oh dear, you lost your keys. Never mind, we'll find them."),
+            ("You missed the bus? Never mind, there's another one at five.", "You missed the bus? Never mind, there's another one at five."),
+            ("Where's my phone? Never mind, found it.", "Where's my phone? Never mind, found it."),
+            ("If it rains, actually never mind, we'll go anyway.", "If it rains, actually never mind, we'll go anyway."),
+            ("My phone died at Costco. Oh no. Typical.", "My phone died at Costco. Oh no. Typical."),
+            ("He's moving to Berlin. Wait, no. Seriously?", "He's moving to Berlin. Wait, no. Seriously?"),
+            ("I just got an email from Google. Oh no. Unbelievable.", "I just got an email from Google. Oh no. Unbelievable."),
+            ("I bought it on Amazon. Oh, no. Brilliant.", "I bought it on Amazon. Oh, no. Brilliant."),
+            ("Tell Ben. Oh no. Ugh.", "Tell Ben. Oh no. Ugh."),
+            ("Grab lunch with Alex. Oh no. Rain, again.", "Grab lunch with Alex. Oh no. Rain, again."),
+            ("Ask Tom. Wait, no. Honestly, ask anyone.", "Ask Tom. Wait, no. Honestly, ask anyone."),
+            ("Email Sarah. No wait. Instead, call her.", "Email Sarah. No wait. Instead, call her."),
+            ("Ping Dave. Wait, no. Also, ping Lisa.", "Ping Dave. Wait, no. Also, ping Lisa."),
+            ("Thanks John. I mean. Wow.", "Thanks John. I mean. Wow."),
+            ("Meet me at the cafe on Main Street. Wait, no. Starbucks.", "Meet me at the cafe on Main Street. Wait, no. Starbucks."),
+            ("Go ahead and explore. Actually, don't go too far, stay close.", "Go ahead and explore. Actually, don't go too far, stay close."),
+            ("Have fun. Actually, don't have too much fun! See you soon.", "Have fun. Actually, don't have too much fun! See you soon."),
+            ("Take your time. Actually, don't take too long, we need it Friday.", "Take your time. Actually, don't take too long, we need it Friday."),
+            ("Have a drink. Actually, don't have it too strong.", "Have a drink. Actually, don't have it too strong."),
+            ("I fixed the parser. Actually, just the parser tests are left.", "I fixed the parser. Actually, just the parser tests are left."),
+            ("Did you read the book? Actually, the movie.", "Did you read the book? Actually, the movie."),
+            // Fix round 2: positive evidence only.
+            ("Call Priya. Wait, no. Maria.", "Call Maria."),
+            ("Should we email Tom? Actually, never mind, let's call him.", "Let's call him."),
+            ("Please send the report. Actually, never mind, I'll do it.", "I'll do it."),
+            ("Did you run the tests? Sorry, just run the tests and tell me.", "Did you run the tests? Sorry, just run the tests and tell me."),
+            ("Have you checked the logs? Sorry, just checked the logs, all good.", "Have you checked the logs? Sorry, just checked the logs, all good."),
+            ("Hi Tom. Wait no. Phew.", "Hi Tom. Wait no. Phew."),
+            ("I sent it to Jake. Wait no. Meh.", "I sent it to Jake. Wait no. Meh."),
+            ("Thanks Mike. Wait, no. Whoa.", "Thanks Mike. Wait, no. Whoa."),
+            ("Text Sarah. Wait, wait. Nah.", "Text Sarah. Wait, wait. Nah."),
+            ("Thanks, Kevin. Wait, no. Congrats.", "Thanks, Kevin. Wait, no. Congrats."),
+            ("Love you, Mom. Wait, no. Cheers.", "Love you, Mom. Wait, no. Cheers."),
+            ("Good night, Dad. Wait, no. Hmmm.", "Good night, Dad. Wait, no. Hmmm."),
+            ("Bye Anna. No wait. Gotcha", "Bye Anna. No wait. Gotcha"),
+            ("Ping Raj. Wait, no. Lunch.", "Ping Raj. Wait, no. Lunch."),
+            ("Hi Tom. Wait, no. Mike.", "Hi Tom. Wait, no. Mike."),
+            ("Hi team. Actually, never mind, the meeting is cancelled.", "Hi team. Actually, never mind, the meeting is cancelled."),
+            ("Good morning. Wait, never mind, see you at noon.", "Good morning. Wait, never mind, see you at noon."),
+            ("Congrats on the launch. Actually, never mind, call me.", "Congrats on the launch. Actually, never mind, call me."),
+            ("Thanks for the help. Actually, never mind, I figured it out.", "Thanks for the help. Actually, never mind, I figured it out."),
+            ("Thanks for the gift. Sorry, the delay.", "Thanks for the gift. Sorry, the delay."),
+            ("Sorry for the wait. Sorry, the noise.", "Sorry for the wait. Sorry, the noise."),
+            ("Say the word the, say the word an.", "Say the word the, say the word an."),
+            ("Search for the, search for an, search for a.", "Search for the, search for an, search for a."),
+            // A retraction, a hedge ("I think she said"), then part of the old sentence said again with one value changed.
+            ("So the pitch went really well. Ms. Lee said that she would invest $3 million in it. Actually, no, I think she said she would invest $4 million, and we would give her 10% of the company.",
+                 "So the pitch went really well. Ms. Lee said that she would invest $4 million, and we would give her 10% of the company."),
+            ("The kickoff was fine. Ms. Lee said that she would invest $3 million. Actually, no. I think she said she would invest $4 million actually for 10% of the company.",
+                 "The kickoff was fine. Ms. Lee said that she would invest $4 million for 10% of the company."),
+            ("The review is on Monday. No wait, I think the review is on Tuesday.",
+                 "The review is on Tuesday."),
+            ("Ana said the budget is 50 thousand, sorry, I mean she said the budget is 60 thousand.",
+                 "Ana said the budget is 60 thousand."),
+            ("Omar said the shipment would arrive at 9. Scratch that, I think he said the shipment would arrive at 11, so plan for the afternoon.",
+                 "Omar said the shipment would arrive at 11, so plan for the afternoon."),
+            ("Kenji told us the rent is $2,000 a month. Wait, no, he told us the rent is $2,400 a month.",
+                 "Kenji told us the rent is $2,400 a month."),
+            ("We hired Daniel for the design work. Actually, no, I think we hired Carlos for the design work.",
+                 "We hired Carlos for the design work."),
+            ("The bus leaves at 6 on Friday. Wait, I think the bus leaves at 7 on Friday.",
+                 "The bus leaves at 7 on Friday."),
+            // ... and never when it could be a new thought, a contrast, a new subject, an answer or a negation.
+            ("Actually, no one came to the meeting.", "Actually, no one came to the meeting."),
+            ("We invited 20 people. Actually, no one came to the meeting.", "We invited 20 people. Actually, no one came to the meeting."),
+            ("I think he said yes.", "I think he said yes."),
+            ("He asked if we would pay 12 million. I think he said yes.", "He asked if we would pay 12 million. I think he said yes."),
+            ("He offered 12 million. Actually, I think that is too low.", "He offered 12 million. Actually, I think that is too low."),
+            ("He offered 12 million last year. Actually, I think he offered 15 million this year.", "He offered 12 million last year. Actually, I think he offered 15 million this year."),
+            ("Tom will pay 12 million. Actually, no, I think Sarah will pay 15 million.", "Tom will pay 12 million. Actually, no, I think Sarah will pay 15 million."),
+            ("Should we meet at 3? Actually, no, I think we should meet at 4.", "Should we meet at 3? Actually, no, I think we should meet at 4."),
+            ("Lena said she would pay 12 dollars. Actually, no, I think she said she would not pay 15 dollars.", "Lena said she would pay 12 dollars. Actually, no, I think she said she would not pay 15 dollars."),
+            ("He would pay 12 dollars. Actually, no, I think she said he would pay 15 dollars.", "He would pay 12 dollars. Actually, no, I think she said he would pay 15 dollars."),
+            ("Mia will bring 3 chairs. Sorry, I think Mia will bring 4 chairs.", "Mia will bring 3 chairs. Sorry, I think Mia will bring 4 chairs."),
+            ("Priya said she would pay 12 dollars. Actually, no, I think she said she would pay 12 dollars too.", "Priya said she would pay 12 dollars. Actually, no, I think she said she would pay 12 dollars too."),
+            ("Sam said he would pay 10 dollars.\nActually, no, I think he said he would pay 20 dollars.", "Sam said he would pay 10 dollars.\nActually, no, I think he said he would pay 20 dollars.")
         ]
         for (raw, want) in pure {
             let got = SelfCorrection.apply(to: raw)
@@ -623,6 +800,13 @@ enum StreamSelfTest {
         check(!spokenTime.contains("4") && spokenTime.contains("5 p.m."),
               "pipeline: scratch that swaps 4 p.m. for 5 p.m.", spokenTime.debugDescription)
 
+        // The real pipeline, casual style: the cue as its own sentence, "actually" again in the restatement.
+        let hedged = Dictation.render("The kickoff was fine. Ms. Lee said that she would invest $3 million. Actually, no. I think she said she would invest $4 million actually for 10% of the company.",
+                                      leadingSpace: "", structure: true, style: .casual)
+        check(!hedged.contains("actually") && !hedged.contains("$3") && hedged.contains("she would invest $4 million for 10% of the company")
+              && !SelfCorrection.hasMarker(in: hedged),
+              "pipeline: a hedged restatement keeps only the corrected value", hedged.debugDescription)
+
         // The guard that makes corruption impossible by construction.
         check(SelfCorrection.isDeletionOnly(original: "meet at 2, no wait, 3", result: "meet at 3"),
               "guard: deleting words is accepted")
@@ -632,6 +816,16 @@ enum StreamSelfTest {
               "guard: reordered words are refused")
         check(!SelfCorrection.isDeletionOnly(original: "meet at 2", result: "meet me at 2"),
               "guard: an inserted word is refused")
+        check(SelfCorrection.hasMarker(in: "It was good, I mean really good."),
+              "hasMarker: a marker the rules left standing is seen")
+        check(SelfCorrection.hasMarker(in: "Let's ship today, start over, let's ship tomorrow."),
+              "hasMarker: a spoken command is seen")
+        check(!SelfCorrection.hasMarker(in: "Make the button green."),
+              "hasMarker: plain text has none")
+        check(SelfCorrection.hasMarker(in: "Close the tab, undo that, close the window."),
+              "hasMarker: an undo command is seen for the model step even though the rules leave it")
+        check(!SelfCorrection.hasMarker(in: "Never mind, it's fine."),
+              "hasMarker: a command with nothing before it is not one")
 
         // Through the real pipeline: live steps stay append-only (the live
         // render never applies corrections), the final text is corrected, and
@@ -697,6 +891,163 @@ enum StreamSelfTest {
         let partial = Dictation.render("Let's move the review to Friday, wait no, Thursday, and then we", leadingSpace: "", structure: false)
         let appended = FieldSync.appendOnlyTarget(current: partial, final: longVerbatim) ?? partial
         check(appended == longVerbatim, "long: the append loses no words when the correction is refused", appended.debugDescription)
+    }
+
+    /// The guard around the model step for corrections the rules leave in. Pure:
+    /// every reply here is made up, the model is never called. What matters is
+    /// that a wrong or wandering reply is rejected, and that an accepted one is
+    /// only ever a deletion.
+    private static func runCorrectionModelCases() {
+        report("case: the correction model step only deletes, inside tight bounds")
+
+        let o = "We should host it on our own servers. Actually, you know what, the cloud is cheaper for now."
+        let o2 = "Thanks for the notes. " + o
+        let o4 = "Let's take the bus. Actually, we walk."
+        let o5 = "Hi Sam,\n\nWe should host it on our own servers. Actually, the cloud is cheaper."
+        let o6 = "I was going to write the tests first, actually, let me fix the bug."
+        let o7 = "Thanks for the notes. " + o6
+        let o8 = "Send it to the team. Actually, send it to the team lead."
+
+        let indices = SelfCorrection.markerIndices(in: o)
+        check(indices == [8], "marker index of the sentence-opening Actually", "\(indices)")
+        for (label, text) in [("o", o), ("o2", o2), ("o4", o4), ("o5", o5), ("o6", o6), ("o7", o7), ("o8", o8)] {
+            check(SelfCorrection.hasMarker(in: text), "hasMarker sees the marker in \(label)")
+        }
+
+        typealias V = CorrectionModel.Verdict
+        let cases: [(String, CorrectionModel.Mode, String, String, V)] = [
+            ("text: correction applied", .text, o, "The cloud is cheaper for now.", .applied("The cloud is cheaper for now.")),
+            ("text: model's punctuation ignored", .text, o, "the cloud is cheaper for now", .applied("The cloud is cheaper for now.")),
+            ("text: unchanged reply", .text, o, o, .unchanged),
+            ("text: Reply prefix and quotes stripped", .text, o, "Reply: \"The cloud is cheaper for now.\"", .applied("The cloud is cheaper for now.")),
+            ("text: rewritten word", .text, o, "The cloud is less expensive for now.", .rejected(.notSubsequence)),
+            ("text: junk preamble", .text, o, "Sure! Here is the corrected text: The cloud is cheaper for now.", .rejected(.notSubsequence)),
+            ("text: empty reply", .text, o, "", .rejected(.empty)),
+            ("text: unrelated sentence deleted", .text, o2, o, .rejected(.noMarkerInRun)),
+            ("text: deletes past the sentence before", .text, o2, "The cloud is cheaper for now.", .rejected(.outsideWindow)),
+            ("text: only the marker dropped", .text, o, "We should host it on our own servers. You know what, the cloud is cheaper for now.", .rejected(.nothingBeforeMarker)),
+            ("text: only two markers dropped", .text, "The report is due Thursday, sorry, I mean the draft is due Thursday.",
+             "The report is due Thursday, the draft is due Thursday.", .rejected(.nothingBeforeMarker)),
+            ("text: eats the replacement", .text, o, "for now.", .rejected(.deletesAfterMarker)),
+            ("text: the replacement word deleted", .text, o4, "Walk.", .rejected(.deletesAfterMarker)),
+            ("text: across a paragraph", .text, o5, "The cloud is cheaper.", .rejected(.crossesParagraph)),
+            ("text: inside a paragraph", .text, o5, "Hi Sam,\n\nThe cloud is cheaper.", .applied("Hi Sam,\n\nThe cloud is cheaper.")),
+            ("text: mid-sentence false start", .text, o6, "Let me fix the bug.", .applied("Let me fix the bug.")),
+            ("text: not the sentence before a mid-sentence marker", .text, o7, "Let me fix the bug.", .rejected(.outsideWindow)),
+            ("text: negation after the marker kept", .text, "Ship it Friday. Actually, do not ship it.", "Ship it.", .rejected(.deletesAfterMarker)),
+            ("text: n't after the marker kept", .text, "Fire everyone. Sorry, don't fire anyone today.", "Fire anyone today.", .rejected(.deletesAfterMarker)),
+            ("text: curly n't kept", .text, "Fire everyone. Sorry, don\u{2019}t fire anyone today.", "Fire anyone today.", .rejected(.deletesAfterMarker)),
+            ("text: never after the marker kept", .text, "Call him today. Actually, never call him, email him.", "Call him, email him.", .rejected(.deletesAfterMarker)),
+            ("text: a no that is not the marker kept", .text, "Invite Sam. Wait, Sam said no, invite Alex.", "Invite Alex.", .rejected(.deletesAfterMarker)),
+            ("text: marker no deleted", .text, "Let's take the bus. Wait, no, the train is faster.", "The train is faster.", .applied("The train is faster.")),
+            ("text: actually no deleted", .text, "I'll rewrite the parser, actually no, I'll patch it.", "I'll patch it.", .applied("I'll patch it.")),
+            ("text: never mind deleted", .text, "Use Rust for the CLI. Actually, never mind, keep it in Swift.", "Keep it in Swift.", .applied("Keep it in Swift.")),
+            ("text: nothing left after the fillers", .text, "Take the bus. Actually, no, um, you know, walk.", "Walk.", .rejected(.noReplacementLeft)),
+            ("text: keeps the retracted verb", .text, "Approve it. Sorry, I meant reject it today.", "Approve it today.", .rejected(.deletesAfterMarker)),
+            ("text: keeps the retracted verb, repeated object", .text, "Call Ana tomorrow. Sorry, I meant email Ana tomorrow.", "Call Ana tomorrow.", .rejected(.deletesAfterMarker)),
+            ("text: a no that starts the clause is kept", .text, "Rewrite the module. Actually no changes are needed here.", "Changes are needed here.", .rejected(.deletesAfterMarker)),
+            ("text: half the marker left", .text, "Approve it. Sorry, I meant reject it today.", "Approve I meant reject it today.", .rejected(.keepsMarker)),
+            ("text: keeps the old half", .text, "Use Postgres. Actually, use SQLite instead.", "Use Postgres.", .rejected(.nothingBeforeMarker)),
+            ("text: unpunctuated I mean runs into what is meant", .text, "Move it to Monday. Sorry, I mean move it to Tuesday.", "Move it to Tuesday.", .rejected(.deletesAfterMarker)),
+            ("text: one content word after the marker deleted", .text, o, "Cloud is cheaper for now.", .rejected(.deletesAfterMarker)),
+            ("text: whole post-marker clause deleted", .text, "Let's meet at noon. Actually, I can't make noon, let's do three.", "Let's do three.", .rejected(.deletesAfterMarker)),
+            ("text: hedge after the marker kept", .text, "We could hire a contractor. Actually, I think a full-time hire is better.", "A full-time hire is better.", .rejected(.deletesAfterMarker)),
+            ("text: unpunctuated you know is content", .text, "Use the red one. Actually, you know the answer already.", "The answer already.", .rejected(.deletesAfterMarker)),
+            ("text: wait no running into a clause", .text, "Ship the beta. Wait, no users have signed up yet.", "Users have signed up yet.", .rejected(.deletesAfterMarker)),
+            ("text: fillers after the marker deleted", .text, "Book the hotel. Actually, um, let me see, book the Airbnb.", "Book the Airbnb.", .applied("Book the Airbnb.")),
+            ("text: actually no, comma, deleted", .text, "Add a checkbox. Actually no, a toggle is clearer.", "A toggle is clearer.", .applied("A toggle is clearer.")),
+            ("text: no wait deleted", .text, "Meet at the cafe. No wait, the library is quieter.", "The library is quieter.", .applied("The library is quieter.")),
+            ("text: negation before the marker may go", .text, "Don't ship it. Actually, ship it today.", "Ship it today.", .applied("Ship it today.")),
+            ("text: delete that runs into its object", .text, "Keep the config. Actually, delete that file too.", "File too.", .rejected(.deletesAfterMarker)),
+            ("text: never mind runs into its object", .text, "Ask Sam. Actually, never mind the tests, ship it.", "The tests, ship it.", .rejected(.deletesAfterMarker)),
+            ("text: make that runs into its object", .text, "Use blue. Actually, make that change now.", "Change now.", .rejected(.deletesAfterMarker)),
+            ("text: start over runs into its object", .text, "Fix the build. Actually, start over the migration from scratch.", "The migration from scratch.", .rejected(.deletesAfterMarker)),
+            ("text: wait runs into its object", .text, "Should we merge? Actually, no. Wait for review.", "For review.", .rejected(.deletesAfterMarker)),
+            ("text: I mean it is not an aside", .text, "Rewrite it. Actually, okay, I mean it, rewrite it.", "It, rewrite it.", .rejected(.deletesAfterMarker)),
+            ("text: content between two markers kept", .text, "Let's ship Monday. Actually, let's ship Tuesday. Sorry, I know it's late.", "I know it's late.", .rejected(.deletesAfterMarker)),
+            ("text: standing negation kept", .text, "Don't merge yet. Actually, the tests pass now.", "The tests pass now.", .rejected(.deletesNegation)),
+            ("text: restated negated verb may go", .text, "Don't ship it. Actually, ship it.", "Ship it.", .applied("Ship it.")),
+            ("text: punctuated I mean deleted", .text, "Move it to Monday. Sorry, I mean, move it to Tuesday.", "Move it to Tuesday.", .applied("Move it to Tuesday.")),
+            ("text: make that, um, deleted", .text, "Use blue. Actually, make that, um, dark green.", "Dark green.", .applied("Dark green.")),
+            ("text: wait no actually chain deleted", .text, "Use the checkbox. Wait, no, actually, use the toggle.", "Use the toggle.", .applied("Use the toggle.")),
+            ("text: never restated may go", .text, "Never deploy on Fridays. Actually, deploy after the freeze.", "Deploy after the freeze.", .applied("Deploy after the freeze.")),
+            ("text: negated verb not restated exactly", .text, "Don't ship it. Actually, shipping it is fine.", "Shipping it is fine.", .rejected(.deletesNegation)),
+            ("text: negation with nothing after it", .text, "We should not. Actually, we should ship it.", "We should ship it.", .rejected(.deletesNegation)),
+            ("text: a later correction does not excuse the middle", .text, "Book Friday. Actually, book Saturday. No wait, book Sunday.", "Book Sunday.", .rejected(.deletesAfterMarker)),
+            ("text: you know what plus its object", .text, "Pick the blue one. Actually, you know what you want, pick it.", "What you want, pick it.", .rejected(.deletesAfterMarker)),
+            ("span: correction applied", .span, o, "We should host it on our own servers. Actually, you know what,", .applied("The cloud is cheaper for now.")),
+            ("span: NONE", .span, o, "NONE", .unchanged),
+            ("span: none, lowercase", .span, o, "none.", .unchanged),
+            ("span: not in the text", .span, o, "We should host it in the cloud.", .rejected(.spanNotFound)),
+            ("span: twice in the text", .span, o8, "send it to the team", .rejected(.spanAmbiguous)),
+            ("span: unrelated sentence", .span, o2, "Thanks for the notes.", .rejected(.noMarkerInRun)),
+            ("span: quoted with prefix", .span, o, "Reply: \"We should host it on our own servers. Actually, you know what,\"", .applied("The cloud is cheaper for now.")),
+            // The speech engine punctuates "you know what" as its own sentence; the next sentence is the replacement.
+            ("text: you know what? then the replacement", .text, "Let's put it on the blog. Actually, you know what? The newsletter is better.", "The newsletter is better.", .applied("The newsletter is better.")),
+            ("text: you know what! then the replacement", .text, "Let's put it on the blog. Actually, you know what! The newsletter is better.", "The newsletter is better.", .applied("The newsletter is better.")),
+            ("text: you know what. then the replacement", .text, "Let's put it on the blog. Actually, you know what. The newsletter is better.", "The newsletter is better.", .applied("The newsletter is better.")),
+            ("text: marker sentence then the next stays rejected (question)", .text, "Should we merge? Actually, no. Let's wait for review.", "Let's wait for review.", .rejected(.noReplacementLeft)),
+            ("text: marker sentence then the next stays rejected (greeting)", .text, "Hi everyone. Sorry. I was late.", "I was late.", .rejected(.noReplacementLeft)),
+            ("text: bare actually then the next stays rejected", .text, "We shipped the fix yesterday. Actually. It went out a day early.", "It went out a day early.", .rejected(.noReplacementLeft)),
+            ("text: you know what? then one word stays rejected", .text, "Take the bus. Actually, you know what? Walk.", "Walk.", .rejected(.noReplacementLeft)),
+            ("text: you know what? then a filler in the next sentence stays rejected", .text, "Let's put it on the blog. Actually, you know what? Okay, the newsletter is better.", "The newsletter is better.", .rejected(.noReplacementLeft)),
+            ("text: you know what? negation deleted stays rejected", .text, "Don't merge yet. Actually, you know what? The tests pass now.", "The tests pass now.", .rejected(.deletesNegation)),
+            ("text: you know what? negation restated", .text, "Don't ship it. Actually, you know what? Ship it today.", "Ship it today.", .applied("Ship it today.")),
+            ("text: you know what? later sentence deleted stays rejected", .text, "Send it to Sam. Actually, you know what? I am tired. Go home.", "Go home.", .rejected(.deletesAfterMarker)),
+            ("text: sorry then the next sentence, no crash", .text, "I can't join the call, sorry. I'll catch up from the notes.", "I'll catch up from the notes.", .rejected(.noReplacementLeft))
+        ]
+        for (label, mode, original, reply, expected) in cases {
+            let got = CorrectionModel.evaluate(original: original, reply: reply, mode: mode)
+            check(got == expected, label, "\(got)")
+            if case .applied(let result) = got {
+                check(SelfCorrection.isDeletionOnly(original: original, result: result), label + ": deletion only")
+            }
+        }
+
+        check(CorrectionModel.Outcome.timedOut.logPhrase == "missed its budget", "log phrase: missed its budget")
+        check(CorrectionModel.Outcome.verdict(.rejected(.outsideWindow)).logPhrase == "rejected by guard (outsideWindow)", "log phrase: rejected by guard")
+        check(CorrectionModel.Outcome.verdict(.rejected(.deletesNegation)).logPhrase == "rejected by guard (deletesNegation)", "correction model: negation reject is logged")
+        check(SelfCorrection.hasMarker(in: "Take the bus. Actually, no, um, you know, walk."), "precondition: marker in nothing left after the fillers")
+        check(SelfCorrection.hasMarker(in: "Approve it. Sorry, I meant reject it today."), "precondition: marker in keeps the retracted verb")
+        check(SelfCorrection.hasMarker(in: "Call Ana tomorrow. Sorry, I meant email Ana tomorrow."), "precondition: marker in keeps the retracted verb, repeated object")
+        check(SelfCorrection.hasMarker(in: "Rewrite the module. Actually no changes are needed here."), "precondition: marker in a no that starts the clause is kept")
+        check(SelfCorrection.hasMarker(in: "Approve it. Sorry, I meant reject it today."), "precondition: marker in half the marker left")
+        check(SelfCorrection.hasMarker(in: "Use Postgres. Actually, use SQLite instead."), "precondition: marker in keeps the old half")
+        check(SelfCorrection.hasMarker(in: "Move it to Monday. Sorry, I mean move it to Tuesday."), "precondition: marker in new version kept")
+        check(SelfCorrection.hasMarker(in: "Let's meet at noon. Actually, I can't make noon, let's do three."), "precondition: marker in whole post-marker clause deleted")
+        check(SelfCorrection.hasMarker(in: "We could hire a contractor. Actually, I think a full-time hire is better."), "precondition: marker in hedge after the marker kept")
+        check(SelfCorrection.hasMarker(in: "Use the red one. Actually, you know the answer already."), "precondition: marker in unpunctuated you know is content")
+        check(SelfCorrection.hasMarker(in: "Ship the beta. Wait, no users have signed up yet."), "precondition: marker in wait no running into a clause")
+        check(SelfCorrection.hasMarker(in: "Book the hotel. Actually, um, let me see, book the Airbnb."), "precondition: marker in fillers after the marker deleted")
+        check(SelfCorrection.hasMarker(in: "Add a checkbox. Actually no, a toggle is clearer."), "precondition: marker in actually no, comma, deleted")
+        check(SelfCorrection.hasMarker(in: "Meet at the cafe. No wait, the library is quieter."), "precondition: marker in no wait deleted")
+        check(SelfCorrection.hasMarker(in: "Don't ship it. Actually, ship it today."), "precondition: marker in negation before the marker may go")
+        check(SelfCorrection.hasMarker(in: "Keep the config. Actually, delete that file too."), "precondition: marker in delete that runs into its object")
+        check(SelfCorrection.hasMarker(in: "Ask Sam. Actually, never mind the tests, ship it."), "precondition: marker in never mind runs into its object")
+        check(SelfCorrection.hasMarker(in: "Use blue. Actually, make that change now."), "precondition: marker in make that runs into its object")
+        check(SelfCorrection.hasMarker(in: "Fix the build. Actually, start over the migration from scratch."), "precondition: marker in start over runs into its object")
+        check(SelfCorrection.hasMarker(in: "Should we merge? Actually, no. Wait for review."), "precondition: marker in wait runs into its object")
+        check(SelfCorrection.hasMarker(in: "Rewrite it. Actually, okay, I mean it, rewrite it."), "precondition: marker in I mean it is not an aside")
+        check(SelfCorrection.hasMarker(in: "Let's ship Monday. Actually, let's ship Tuesday. Sorry, I know it's late."), "precondition: marker in content between two markers kept")
+        check(SelfCorrection.hasMarker(in: "Don't merge yet. Actually, the tests pass now."), "precondition: marker in standing negation kept")
+        check(SelfCorrection.hasMarker(in: "Don't ship it. Actually, ship it."), "precondition: marker in restated negated verb may go")
+        check(SelfCorrection.hasMarker(in: "Move it to Monday. Sorry, I mean, move it to Tuesday."), "precondition: marker in punctuated I mean deleted")
+        check(SelfCorrection.hasMarker(in: "Use blue. Actually, make that, um, dark green."), "precondition: marker in make that, um, deleted")
+        check(SelfCorrection.hasMarker(in: "Use the checkbox. Wait, no, actually, use the toggle."), "precondition: marker in wait no actually chain deleted")
+        check(SelfCorrection.hasMarker(in: "Never deploy on Fridays. Actually, deploy after the freeze."), "precondition: marker in never restated may go")
+        check(SelfCorrection.hasMarker(in: "Don't ship it. Actually, shipping it is fine."), "precondition: marker in negated verb not restated exactly")
+        check(SelfCorrection.hasMarker(in: "We should not. Actually, we should ship it."), "precondition: marker in negation with nothing after it")
+        check(SelfCorrection.hasMarker(in: "Book Friday. Actually, book Saturday. No wait, book Sunday."), "precondition: marker in a later correction does not excuse the middle")
+        check(SelfCorrection.hasMarker(in: "Pick the blue one. Actually, you know what you want, pick it."), "precondition: marker in you know what plus its object")
+        for word in ["dont", "no", "neither", "nor", "nobody", "none", "nothing", "without", "hardly",
+                     "don't", "don\u{2019}t", "cannot", "never", "not", "isn't", "wasnt"] {
+            check(CorrectionModel.isNegation(SelfCorrection.Token(leading: "", word: word)), "negation: \(word)")
+        }
+        for word in ["know", "now", "note", "on", "nod", "one"] {
+            check(!CorrectionModel.isNegation(SelfCorrection.Token(leading: "", word: word)), "not a negation: \(word)")
+        }
+        check(CorrectionModel.Outcome.verdict(.rejected(.deletesAfterMarker)).logPhrase == "rejected by guard (deletesAfterMarker)",
+              "correction model: structural reject is logged")
     }
 
     /// The default mode: the caption shows the words while speaking, and the
@@ -1015,9 +1366,9 @@ enum StreamSelfTest {
         check(arguments == [bundled, "-m", model, "--host", "127.0.0.1", "--port", "8178", "-nt"],
               "agent: runs the bundled server on the model, localhost, port 8178", "\(arguments)")
         let fresh = SpeechEngine.agentPlist(binary: bundled)
-        check(fresh["Label"] as? String == SpeechEngine.agentLabel && fresh["RunAtLoad"] as? Bool == true
-              && fresh["KeepAlive"] as? Bool == true && (fresh["StandardOutPath"] as? String)?.hasSuffix("whisper-server.log") == true,
-              "agent: label, start at load, kept alive, logged")
+        check(fresh["Label"] as? String == SpeechEngine.agentLabel && fresh["RunAtLoad"] as? Bool == false
+              && fresh["KeepAlive"] as? Bool == false && (fresh["StandardOutPath"] as? String)?.hasSuffix("whisper-server.log") == true,
+              "agent: label, started on demand, not kept alive, logged")
 
         // What happens to an existing plist.
         let all = on(bundled, arm, intel)
@@ -1126,27 +1477,22 @@ enum StreamSelfTest {
     private static func runOnboardingStepCases() {
         report("case: setup keeps its step and moves on when a grant lands")
         typealias G = PermissionGrants
-        let none = G(microphone: false, accessibility: false, inputMonitoring: false)
-        let mic = G(microphone: true, accessibility: false, inputMonitoring: false)
-        let micAX = G(microphone: true, accessibility: true, inputMonitoring: false)
-        let all = G(microphone: true, accessibility: true, inputMonitoring: true)
-        let micIM = G(microphone: true, accessibility: false, inputMonitoring: true)
+        let none = G(microphone: false, accessibility: false, systemAudio: false)
+        let mic = G(microphone: true, accessibility: false, systemAudio: false)
+        let micAX = G(microphone: true, accessibility: true, systemAudio: false)
+        let all = G(microphone: true, accessibility: true, systemAudio: true)
 
         // The pure rule.
         for step in OnboardingStep.allCases {
-            for grants in [none, mic, micAX, all, micIM] {
+            for grants in [none, mic, micAX, all] {
                 check(OnboardingFlow.stepAfterRefresh(current: step, before: grants, now: grants) == step,
-                      "flow: nothing changed keeps \(step) (grants \(grants.microphone)/\(grants.accessibility)/\(grants.inputMonitoring))")
+                      "flow: nothing changed keeps \(step) (grants \(grants.microphone)/\(grants.accessibility)/\(grants.systemAudio))")
             }
         }
         check(OnboardingFlow.stepAfterRefresh(current: .microphone, before: none, now: mic) == .accessibility,
               "flow: the microphone grant moves on to Accessibility")
-        check(OnboardingFlow.stepAfterRefresh(current: .accessibility, before: mic, now: micAX) == .inputMonitoring,
-              "flow: the Accessibility grant moves on to Input Monitoring")
-        check(OnboardingFlow.stepAfterRefresh(current: .accessibility, before: micIM, now: all) == .engine,
-              "flow: an already granted Input Monitoring is skipped")
-        check(OnboardingFlow.stepAfterRefresh(current: .inputMonitoring, before: micAX, now: all) == .engine,
-              "flow: the Input Monitoring grant moves on to the engine")
+        check(OnboardingFlow.stepAfterRefresh(current: .accessibility, before: mic, now: micAX) == .engine,
+              "flow: the Accessibility grant moves on to the engine")
         check(OnboardingFlow.stepAfterRefresh(current: .microphone, before: mic, now: micAX) == .microphone,
               "flow: a grant for another step does not move this one")
         check(OnboardingFlow.stepAfterRefresh(current: .welcome, before: none, now: all) == .welcome,
@@ -1160,11 +1506,11 @@ enum StreamSelfTest {
               "flow: a first run saved on the welcome page opens there again")
         check(OnboardingFlow.initialStep(completed: false, saved: .accessibility, grants: mic, engineInstalled: false) == .accessibility,
               "flow: an interrupted first run resumes on its step")
-        check(OnboardingFlow.initialStep(completed: false, saved: .inputMonitoring, grants: all, engineInstalled: false) == .engine,
+        check(OnboardingFlow.initialStep(completed: false, saved: OnboardingStep.restored(3), grants: all, engineInstalled: false) == .engine,
               "flow: an interrupted first run moves past a grant that landed during the relaunch")
-        check(OnboardingFlow.initialStep(completed: false, saved: .inputMonitoring, grants: micIM, engineInstalled: false) == .accessibility,
+        check(OnboardingFlow.initialStep(completed: false, saved: OnboardingStep.restored(3), grants: mic, engineInstalled: false) == .accessibility,
               "flow: an interrupted first run goes back to a grant that was lost")
-        check(OnboardingFlow.initialStep(completed: true, saved: nil, grants: micIM, engineInstalled: true) == .accessibility,
+        check(OnboardingFlow.initialStep(completed: true, saved: nil, grants: mic, engineInstalled: true) == .accessibility,
               "flow: a finished setup reopens on what is missing")
 
         // The model, with fake permissions, as the window drives it.
@@ -1191,11 +1537,13 @@ enum StreamSelfTest {
         fake.ax = true
         model.refresh(announce: true)
         model.begin()
-        check(model.step == .inputMonitoring, "model: back from System Settings, the Accessibility step is done, not the first page", "\(model.step)")
+        check(model.step == .engine, "model: back from System Settings, the Accessibility step is done, not the first page", "\(model.step)")
         model.stop()
 
-        // macOS relaunches the app after the Input Monitoring grant.
+        // macOS relaunches the app after the grant; an older build had saved the
+        // dropped Input Monitoring step (3) as its progress.
         fake.im = true
+        defaults.set(3, forKey: Onboarding.progressKey)
         check(Onboarding.wasInterrupted(defaults: defaults), "model: an unfinished first run opens again on launch")
         let relaunched = OnboardingModel(startHotkey: { true }, environment: environment)
         relaunched.begin()
@@ -1285,7 +1633,7 @@ enum StreamSelfTest {
         check(after.status(.inputMonitoring) == .stale(.appChanged), "reset: the other permission is left alone")
         fake.ax = true
         after.refresh(announce: true)
-        check(after.step == .inputMonitoring, "reset: the new grant moves setup on", "\(after.step)")
+        check(after.step == .engine, "reset: the new grant moves setup on", "\(after.step)")
 
         fake.resetSucceeds = false
         after.resetAndAskAgain(.inputMonitoring)
@@ -1298,7 +1646,7 @@ enum StreamSelfTest {
         fake.engineInstalled = true
         let fine = OnboardingModel(startHotkey: { true }, environment: fake.environment(defaults: defaults))
         fine.begin()
-        check(fine.step == .ready, "update: with every grant applying, Setup opens on the last page, not the first", "\(fine.step)")
+        check(fine.step == .tryIt, "update: with every grant applying, Setup opens on the Try it page, not the first", "\(fine.step)")
         fine.stop()
 
         // A first run: Allow, System Settings, back without it applying.
@@ -1309,9 +1657,9 @@ enum StreamSelfTest {
         model.begin()
         check(model.step == .accessibility, "first run: a Mac that already granted the microphone starts on what is missing", "\(model.step)")
         model.allow(.accessibility)
-        check(fresh.requests == [.accessibility] && fresh.settingsOpened.isEmpty, "allow: the first click shows macOS's prompt")
+        check(fresh.settingsOpened == [.accessibility] && fresh.requests.isEmpty, "allow: the click opens System Settings with the guide beside it")
         model.allow(.accessibility)
-        check(fresh.settingsOpened == [.accessibility], "allow: a later click opens System Settings, so it always does something")
+        check(fresh.settingsOpened == [.accessibility, .accessibility], "allow: a later click opens System Settings again, so it always does something")
         check(model.status(.accessibility) == .missing, "allow: not stale while the user is still in System Settings")
         model.appBecameActive(awayFor: 1)
         check(model.status(.accessibility) == .missing, "back: a moment away (macOS's own prompt) is not a visit to System Settings")
@@ -1321,7 +1669,7 @@ enum StreamSelfTest {
         fresh.ax = true
         model.refresh(announce: true)
         check(model.status(.accessibility) == .granted && model.backFromSettings.isEmpty, "back: a grant that lands clears it")
-        check(model.step == .inputMonitoring, "back: and moves on", "\(model.step)")
+        check(model.step == .engine, "back: and moves on", "\(model.step)")
         model.reportAlreadyOn(.inputMonitoring)
         check(model.status(.inputMonitoring) == .stale(.userSaysOn), "already on: the user's word shows the fix")
         model.stop()
@@ -1349,11 +1697,11 @@ enum StreamSelfTest {
               "progress: the step on screen is current")
         check(F.mark(.microphone, current: .engine, status: .granted, engineDone: false) == .done,
               "progress: a granted permission is done")
-        check(F.mark(.inputMonitoring, current: .welcome, status: .missing, engineDone: false) == .pending,
+        check(F.mark(.accessibility, current: .welcome, status: .missing, engineDone: false) == .pending,
               "progress: a missing permission is pending")
-        check(F.mark(.engine, current: .ready, status: nil, engineDone: true) == .done, "progress: a working engine is done")
+        check(F.mark(.engine, current: .tryIt, status: nil, engineDone: true) == .done, "progress: a working engine is done")
         check(F.mark(.engine, current: .accessibility, status: nil, engineDone: false) == .pending, "progress: a missing engine is pending")
-        check(F.mark(.ready, current: .engine, status: nil, engineDone: true) == .pending, "progress: the last page is pending until reached")
+        check(F.mark(.tryIt, current: .engine, status: nil, engineDone: true) == .pending, "progress: the Try it page is pending until reached")
 
         let fake = FakeSystem()
         fake.mic = .granted
@@ -1377,27 +1725,27 @@ enum StreamSelfTest {
         report("case: setup gets the engine ready in the background and skips what is done")
         typealias F = OnboardingFlow
         typealias G = PermissionGrants
-        let none = G(microphone: false, accessibility: false, inputMonitoring: false)
-        let mic = G(microphone: true, accessibility: false, inputMonitoring: false)
-        let all = G(microphone: true, accessibility: true, inputMonitoring: true)
+        let none = G(microphone: false, accessibility: false)
+        let mic = G(microphone: true, accessibility: false)
+        let all = G(microphone: true, accessibility: true, systemAudio: true)
 
         // The pure rules.
         check(F.startsEngineByItself(responding: false, programPresent: true), "engine: not answering, program here: starts without a click")
         check(!F.startsEngineByItself(responding: true, programPresent: true), "engine: already answering: nothing to start")
         check(!F.startsEngineByItself(responding: false, programPresent: false), "engine: no program: waits for a click (installing needs consent)")
-        check(F.nextNeeded(after: .accessibility, grants: all, engineReady: true) == .ready, "skip: a ready engine's step is skipped")
+        check(F.nextNeeded(after: .accessibility, grants: all, engineReady: true) == .tryIt, "skip: a ready engine's step is skipped")
         check(F.nextNeeded(after: .accessibility, grants: all, engineReady: false) == .engine, "skip: an engine still getting ready is shown")
         check(F.nextNeeded(after: .welcome, grants: mic) == .accessibility, "skip: Get started skips a microphone already allowed")
-        check(F.nextNeeded(after: .welcome, grants: all, engineReady: true) == .ready, "skip: with everything done, Get started goes straight to Try it")
-        check(F.stepAfterRefresh(current: .accessibility, before: mic, now: all, engineReady: true) == .ready,
+        check(F.nextNeeded(after: .welcome, grants: all, engineReady: true) == .tryIt, "skip: with everything done, Get started goes straight to Try it")
+        check(F.stepAfterRefresh(current: .accessibility, before: mic, now: all, engineReady: true) == .tryIt,
               "skip: the last grant goes straight to Try it when the engine is ready")
-        check(F.stepAfterEngine(current: .engine, ready: true, grants: all) == .ready, "engine: ready on its own step moves on by itself")
+        check(F.stepAfterEngine(current: .engine, ready: true, grants: all) == .tryIt, "engine: ready on its own step moves on by itself")
         check(F.stepAfterEngine(current: .accessibility, ready: true, grants: mic) == .accessibility, "engine: ready during a permission step leaves the step alone")
         check(F.stepAfterEngine(current: .engine, ready: false, grants: all) == .engine, "engine: a failure stays on its step")
         check(F.previousShown(before: .engine, grants: all, engineReady: false, returning: true) == nil, "back: nothing to go back to for a returning user")
         check(F.previousShown(before: .engine, grants: all, engineReady: false, returning: false) == .welcome, "back: a first run goes back to the welcome page")
-        check(F.previousShown(before: .ready, grants: all, engineReady: false, returning: true) == .engine, "back: from Try it to an engine still getting ready")
-        check(F.previousShown(before: .ready, grants: mic, engineReady: true, returning: true) == .accessibility, "back: skips done steps to the one still needed")
+        check(F.previousShown(before: .tryIt, grants: all, engineReady: false, returning: true) == .engine, "back: from Try it to an engine still getting ready")
+        check(F.previousShown(before: .tryIt, grants: mic, engineReady: true, returning: true) == .accessibility, "back: skips done steps to the one still needed")
         check(F.previousShown(before: .microphone, grants: none, engineReady: false, returning: false) == .welcome, "back: the first step goes to the welcome page")
         check(F.previousShown(before: .welcome, grants: none, engineReady: false, returning: false) == nil, "back: none on the welcome page")
 
@@ -1497,7 +1845,7 @@ enum StreamSelfTest {
         check(model.step == .accessibility, "background: the microphone grant moves on", "\(model.step)")
         fake.ax = true; fake.im = true
         model.refresh(announce: true)
-        check(model.step == .ready, "skip: the engine was ready, so the last grant goes straight to Try it", "\(model.step)")
+        check(model.step == .tryIt, "skip: the engine was ready, so the last grant goes straight to Try it", "\(model.step)")
         check(model.mark(.engine) == .done, "skip: and the engine shows done")
         model.stop()
 
@@ -1523,7 +1871,7 @@ enum StreamSelfTest {
         onStep.engineSetups.last?(.working("Starting the speech engine...", nil))
         check(engineStep.step == .engine && engineStep.engineFraction == nil, "engine step: starting has no percentage")
         onStep.engineSetups.last?(.ready)
-        check(engineStep.step == .ready, "engine step: moves on when the engine is ready", "\(engineStep.step)")
+        check(engineStep.step == .tryIt, "engine step: moves on when the engine is ready", "\(engineStep.step)")
         engineStep.stop()
 
         // Already answering: nothing to download, and nothing shown for it.
@@ -1533,7 +1881,7 @@ enum StreamSelfTest {
         let ready = OnboardingModel(startHotkey: { true }, environment: alive.environment(defaults: EphemeralDefaults()))
         ready.begin()
         check(ready.engine == .ready && alive.engineSetups.isEmpty, "alive: a running engine is not set up again")
-        check(ready.step == .ready, "alive: a Mac with everything done opens straight on Try it, no welcome page", "\(ready.step)")
+        check(ready.step == .tryIt, "alive: a Mac with everything done opens straight on Try it, no welcome page", "\(ready.step)")
         check(ready.previousStep == nil, "alive: and has nothing to go back to")
         ready.stop()
 
@@ -1567,7 +1915,7 @@ enum StreamSelfTest {
         tryDefaults.set(true, forKey: Onboarding.completedKey)
         let tryIt = OnboardingModel(startHotkey: { true }, environment: tryFake.environment(defaults: tryDefaults))
         tryIt.begin()
-        check(tryIt.step == .ready && tryIt.hotkeyRunning, "try it: opens on the last page with Fn listening", "\(tryIt.step)")
+        check(tryIt.step == .tryIt && tryIt.hotkeyRunning, "try it: opens on the Try it page with Fn listening", "\(tryIt.step)")
         check(tryIt.tryItPhase(at: Date()) == .waiting, "try it: ready when you are")
         tryIt.practice = "typed by hand"
         check(tryIt.tryItPhase(at: Date()) == .waiting, "try it: typing by hand is not a success")
@@ -1616,6 +1964,13 @@ enum StreamSelfTest {
         var engineChecks = 0
         var engineSetups: [(EngineState) -> Void] = []
         var reduceMotion = false
+        var audio = SystemAudioStatus.unknown
+        var audioRequests = 0
+        var notesSupported = true
+        var appLocation = AppLocation.fine
+        var guideOutcome = GuideOutcome.shown
+        var guides: [GuideRequest] = []
+        var guideHides = 0
 
         func environment(defaults: UserDefaults) -> OnboardingEnvironment {
             OnboardingEnvironment(
@@ -1632,8 +1987,256 @@ enum StreamSelfTest {
                 engineProgramPresent: { self.programPresent },
                 setUpEngine: { report in self.engineSetups.append(report) },
                 reduceMotion: { self.reduceMotion },
-                appName: "talkflow")
+                appName: "talkflow",
+                systemAudio: { self.audio },
+                requestSystemAudio: { done in self.audioRequests += 1; done() },
+                notesSupported: notesSupported,
+                appLocation: appLocation,
+                showGuide: { request, done in self.guides.append(request); done(self.guideOutcome) },
+                hideGuide: { self.guideHides += 1 })
         }
+    }
+
+    /// Onboarding v2: the new step order, notes step, guide panel and move
+    /// screen, on the pure rules and on the model with fakes only.
+    private static func runOnboardingV2Cases() {
+        report("case: setup v2 steps, meeting notes, guide and move to Applications")
+        typealias F = OnboardingFlow
+        typealias G = PermissionGrants
+        let none = G(microphone: false, accessibility: false, systemAudio: false)
+        let mic = G(microphone: true, accessibility: false, systemAudio: false)
+        let micAX = G(microphone: true, accessibility: true, systemAudio: false)
+        let all = G(microphone: true, accessibility: true, systemAudio: true)
+
+        // Order and resume.
+        check(OnboardingStep.allCases == [.welcome, .microphone, .accessibility, .engine, .tryIt, .meetingNotes, .done], "v2 order: the steps in flow order")
+        check(OnboardingStep.welcome.next == .microphone && OnboardingStep.accessibility.next == .engine && OnboardingStep.done.next == nil,
+              "v2 order: next skips the dropped raw value")
+        check(OnboardingStep.welcome.previous == nil && OnboardingStep.engine.previous == .accessibility, "v2 order: previous skips the dropped raw value")
+        let restored = (-1...8).map { OnboardingStep.restored($0) }
+        check(restored == [nil, .welcome, .microphone, .accessibility, .accessibility, .engine, .tryIt, .meetingNotes, .done, nil],
+              "v2 order: saved progress maps to a step, the old Input Monitoring save to Accessibility", "\(restored)")
+        check(F.steps(notesSupported: false) == [.welcome, .microphone, .accessibility, .engine, .tryIt, .done], "v2 order: no meeting notes step when unsupported")
+        check(F.steps(notesSupported: true) == OnboardingStep.allCases, "v2 order: every step when supported")
+        check(!F.offersNotes(supported: false, skipped: false, granted: false), "v2 notes: not offered when unsupported")
+        check(F.offersNotes(supported: true, skipped: false, granted: false), "v2 notes: offered when supported")
+        check(!F.offersNotes(supported: true, skipped: true, granted: false), "v2 notes: not offered once skipped")
+        check(!F.offersNotes(supported: true, skipped: false, granted: true), "v2 notes: not offered once granted")
+
+        // Flow.
+        check(F.nextNeeded(after: .welcome, grants: none) == .microphone, "v2 flow: Get started goes to the microphone")
+        check(F.nextNeeded(after: .welcome, grants: micAX, engineReady: true) == .tryIt, "v2 flow: with the basics done, Get started goes to Try it")
+        check(F.nextNeeded(after: .accessibility, grants: micAX, engineReady: false) == .engine, "v2 flow: Accessibility goes to the engine")
+        check(F.nextNeeded(after: .tryIt, grants: micAX, engineReady: true, offerNotes: true) == .meetingNotes, "v2 flow: Try it goes to meeting notes")
+        check(F.nextNeeded(after: .tryIt, grants: micAX, engineReady: true, offerNotes: false) == .done, "v2 flow: Try it skips meeting notes when not offered")
+        check(F.nextNeeded(after: .tryIt, grants: all, engineReady: true, offerNotes: true) == .done, "v2 flow: Try it skips meeting notes when allowed")
+        check(F.nextNeeded(after: .meetingNotes, grants: micAX) == .done, "v2 flow: meeting notes goes to the last page")
+        check(F.nextNeeded(after: .done, grants: micAX) == .done, "v2 flow: nothing after the last page")
+        for step in OnboardingStep.allCases {
+            for grants in [none, mic, micAX, all] {
+                check(F.stepAfterRefresh(current: step, before: grants, now: grants) == step, "v2 flow: nothing changed keeps \(step)")
+            }
+        }
+        check(F.stepAfterRefresh(current: .microphone, before: none, now: mic) == .accessibility, "v2 flow: the microphone grant moves to Accessibility")
+        check(F.stepAfterRefresh(current: .accessibility, before: mic, now: micAX, engineReady: true) == .tryIt, "v2 flow: Accessibility with a ready engine goes to Try it")
+        check(F.stepAfterRefresh(current: .accessibility, before: mic, now: micAX, engineReady: false) == .engine, "v2 flow: Accessibility without an engine goes to the engine")
+        check(F.stepAfterRefresh(current: .meetingNotes, before: micAX, now: all) == .done, "v2 flow: the system audio grant moves to the last page")
+        check(F.stepAfterRefresh(current: .tryIt, before: micAX, now: all) == .tryIt, "v2 flow: Try it never moves by itself")
+        check(F.previousShown(before: .done, grants: micAX, engineReady: true, returning: false, offerNotes: true) == .meetingNotes, "v2 back: from the last page to meeting notes")
+        check(F.previousShown(before: .done, grants: micAX, engineReady: true, returning: false, offerNotes: false) == .tryIt, "v2 back: meeting notes skipped when not offered")
+        check(F.previousShown(before: .done, grants: all, engineReady: true, returning: false, offerNotes: true) == .tryIt, "v2 back: meeting notes skipped when allowed")
+        check(F.previousShown(before: .tryIt, grants: micAX, engineReady: true, returning: false) == .welcome, "v2 back: a first run goes back to the welcome page")
+        check(F.previousShown(before: .tryIt, grants: micAX, engineReady: true, returning: true) == nil, "v2 back: a returning user has nowhere to go")
+        check(F.previousShown(before: .tryIt, grants: mic, engineReady: true, returning: true) == .accessibility, "v2 back: to the permission still needed")
+        check(F.previousShown(before: .tryIt, grants: micAX, engineReady: false, returning: true) == .engine, "v2 back: to an engine still getting ready")
+        check(F.previousShown(before: .microphone, grants: none, engineReady: false, returning: false) == .welcome
+              && F.previousShown(before: .welcome, grants: none, engineReady: false, returning: false) == nil, "v2 back: the first step goes to welcome, welcome has none")
+        check(F.initialStep(completed: false, saved: nil, grants: none, engineInstalled: false) == .welcome, "v2 start: a first run opens on welcome")
+        check(F.initialStep(completed: false, saved: .accessibility, grants: mic, engineInstalled: false) == .accessibility, "v2 start: resumes on its step")
+        check(F.initialStep(completed: false, saved: OnboardingStep.restored(3), grants: micAX, engineInstalled: false) == .engine,
+              "v2 start: the old Input Monitoring save resumes past the granted step")
+        check(F.initialStep(completed: false, saved: .accessibility, grants: none, engineInstalled: false) == .microphone, "v2 start: goes back to a lost grant")
+        check(F.initialStep(completed: true, saved: nil, grants: micAX, engineInstalled: true) == .tryIt, "v2 start: a finished setup with nothing missing opens on Try it")
+        check(F.initialStep(completed: true, saved: nil, grants: mic, engineInstalled: true) == .accessibility, "v2 start: a finished setup opens on what is missing")
+        check(F.firstMissing(all, engineInstalled: true) == nil && F.firstMissing(micAX, engineInstalled: true) == nil
+              && F.firstMissing(mic, engineInstalled: true) == .accessibility, "v2 start: system audio is never required")
+        let interrupted = { (progress: Int?, completed: Bool) -> Bool in
+            let defaults = EphemeralDefaults()
+            if let progress { defaults.set(progress, forKey: Onboarding.progressKey) }
+            if completed { defaults.set(true, forKey: Onboarding.completedKey) }
+            return Onboarding.wasInterrupted(defaults: defaults)
+        }
+        check(interrupted(2, false) && interrupted(3, false), "v2 launch: an unfinished Accessibility save opens setup again")
+        check(!interrupted(0, false) && !interrupted(5, false) && !interrupted(6, false) && !interrupted(7, false),
+              "v2 launch: welcome, Try it, meeting notes and the last page do not")
+        check(!interrupted(2, true), "v2 launch: a finished setup does not")
+
+        // The model.
+        // 42. A first run, with the guide.
+        let first = FakeSystem()
+        let firstModel = OnboardingModel(startHotkey: { true }, environment: first.environment(defaults: EphemeralDefaults()))
+        firstModel.begin()
+        check(firstModel.step == .welcome, "v2 model: a first run opens on welcome", "\(firstModel.step)")
+        firstModel.goNext()
+        check(firstModel.step == .microphone, "v2 model: Get started goes to the microphone", "\(firstModel.step)")
+        first.mic = .granted
+        firstModel.refresh(announce: true)
+        check(firstModel.step == .accessibility, "v2 model: the microphone grant moves on", "\(firstModel.step)")
+        firstModel.allow(.accessibility)
+        check(first.settingsOpened == [.accessibility], "v2 model: Allow opens the Accessibility pane", "\(first.settingsOpened)")
+        check(first.guides.last == GuideRequest(target: .accessibility, mode: .drag), "v2 model: with the drag guide", "\(first.guides)")
+        check(!first.requests.contains(.accessibility), "v2 model: macOS's own prompt is not used")
+        check(firstModel.guideShown == [.accessibility] && firstModel.isWaiting(.accessibility), "v2 model: the guide is shown and setup waits")
+        first.ax = true
+        firstModel.refresh(announce: true)
+        check(first.guideHides == 1 && firstModel.guideShown.isEmpty, "v2 model: the grant hides the guide", "\(first.guideHides)")
+        check(firstModel.step == .engine, "v2 model: and moves on to the engine", "\(firstModel.step)")
+        firstModel.stop()
+
+        // 43. The panel could not find System Settings.
+        let lost = FakeSystem()
+        lost.guideOutcome = .notFound
+        lost.mic = .granted
+        let lostModel = OnboardingModel(startHotkey: { true }, environment: lost.environment(defaults: EphemeralDefaults()))
+        lostModel.begin()
+        lostModel.allow(.accessibility)
+        check(lost.requests == [.accessibility], "v2 fallback: macOS's own prompt is used", "\(lost.requests)")
+        check(lostModel.guideFailed == [.accessibility] && lostModel.guideShown.isEmpty, "v2 fallback: the page shows the old flow")
+        lostModel.stop()
+
+        // 44, 45. The microphone.
+        let micFresh = FakeSystem()
+        let micFreshModel = OnboardingModel(startHotkey: { true }, environment: micFresh.environment(defaults: EphemeralDefaults()))
+        micFreshModel.begin()
+        micFreshModel.allow(.microphone)
+        check(micFresh.requests == [.microphone] && micFresh.guides.isEmpty, "v2 microphone: not asked yet shows macOS's prompt, no guide")
+        micFreshModel.stop()
+        let micDenied = FakeSystem()
+        micDenied.mic = .denied
+        let micDeniedModel = OnboardingModel(startHotkey: { true }, environment: micDenied.environment(defaults: EphemeralDefaults()))
+        micDeniedModel.begin()
+        micDeniedModel.allow(.microphone)
+        check(micDenied.settingsOpened == [.microphone], "v2 microphone: denied opens the pane", "\(micDenied.settingsOpened)")
+        check(micDenied.guides.last == GuideRequest(target: .microphone, mode: .switchOn), "v2 microphone: with the switch-on guide", "\(micDenied.guides)")
+        micDeniedModel.stop()
+
+        // 46. Meeting notes offered, then skipped.
+        func notesFake() -> FakeSystem {
+            let fake = FakeSystem()
+            fake.mic = .granted; fake.ax = true; fake.im = true
+            fake.engineAlive = true; fake.engineInstalled = true
+            return fake
+        }
+        let offered = notesFake()
+        let offeredDefaults = EphemeralDefaults()
+        let offeredModel = OnboardingModel(startHotkey: { true }, environment: offered.environment(defaults: offeredDefaults))
+        offeredModel.begin()
+        check(offeredModel.step == .tryIt, "v2 notes: setup with the basics done opens on Try it", "\(offeredModel.step)")
+        offeredModel.goNext()
+        check(offeredModel.step == .meetingNotes, "v2 notes: Continue goes to meeting notes", "\(offeredModel.step)")
+        check(!offeredModel.canContinue, "v2 notes: and cannot continue before asking")
+        offeredModel.skipNotes()
+        check(offeredModel.step == .done, "v2 notes: Skip goes to the last page", "\(offeredModel.step)")
+        check(offeredDefaults.bool(forKey: Onboarding.notesSkippedKey), "v2 notes: and is remembered")
+        offeredModel.stop()
+        let skipped = OnboardingModel(startHotkey: { true }, environment: offered.environment(defaults: offeredDefaults))
+        skipped.begin()
+        check(skipped.step == .tryIt, "v2 notes: a second setup opens on Try it", "\(skipped.step)")
+        skipped.goNext()
+        check(skipped.step == .done, "v2 notes: and does not offer meeting notes again", "\(skipped.step)")
+        skipped.stop()
+
+        // 47. Allowing.
+        let allowing = notesFake()
+        let allowingModel = OnboardingModel(startHotkey: { true }, environment: allowing.environment(defaults: EphemeralDefaults()))
+        allowingModel.begin()
+        allowingModel.goNext()
+        check(allowingModel.step == .meetingNotes, "v2 allow: at meeting notes", "\(allowingModel.step)")
+        allowingModel.allowSystemAudio()
+        check(allowing.audioRequests == 1 && allowingModel.systemAudioAsked, "v2 allow: Allow asks once")
+        allowing.audio = .granted
+        allowingModel.refresh(announce: true)
+        check(allowingModel.step == .done, "v2 allow: the grant moves to the last page", "\(allowingModel.step)")
+        allowingModel.stop()
+
+        // 48. Denied.
+        let denied = notesFake()
+        denied.audio = .denied
+        let deniedModel = OnboardingModel(startHotkey: { true }, environment: denied.environment(defaults: EphemeralDefaults()))
+        deniedModel.begin()
+        deniedModel.goNext()
+        deniedModel.allowSystemAudio()
+        check(denied.settingsOpened.last == .systemAudio, "v2 denied: opens the System Audio pane", "\(denied.settingsOpened)")
+        check(denied.guides.last == GuideRequest(target: .systemAudio, mode: .switchOn), "v2 denied: with the switch-on guide", "\(denied.guides)")
+        check(denied.audioRequests == 0, "v2 denied: macOS is not asked again")
+        deniedModel.stop()
+
+        // 49. Cannot tell after asking.
+        let unknown = notesFake()
+        let unknownModel = OnboardingModel(startHotkey: { true }, environment: unknown.environment(defaults: EphemeralDefaults()))
+        unknownModel.begin()
+        unknownModel.goNext()
+        unknownModel.allowSystemAudio()
+        check(unknown.audio == .unknown && unknownModel.canContinue, "v2 unknown: after asking, when it cannot be read, Continue is open")
+        unknownModel.stop()
+
+        // 50. macOS before 14.2.
+        let old = notesFake()
+        old.notesSupported = false
+        let oldModel = OnboardingModel(startHotkey: { true }, environment: old.environment(defaults: EphemeralDefaults()))
+        oldModel.begin()
+        check(oldModel.step == .tryIt && !oldModel.notesSupported, "v2 old macOS: opens on Try it", "\(oldModel.step)")
+        oldModel.goNext()
+        check(oldModel.step == .done, "v2 old macOS: no meeting notes step", "\(oldModel.step)")
+        oldModel.stop()
+
+        // 51. Going back hides the guide.
+        // (At the microphone step: once the microphone is granted the Mac counts as
+        // returning, and Back from Accessibility then has nowhere to go.)
+        let back = FakeSystem()
+        back.mic = .denied
+        let backModel = OnboardingModel(startHotkey: { true }, environment: back.environment(defaults: EphemeralDefaults()))
+        backModel.begin()
+        backModel.goNext()
+        backModel.allow(.microphone)
+        check(backModel.step == .microphone && backModel.guideShown == [.microphone], "v2 back: at the microphone with the guide shown", "\(backModel.step)")
+        backModel.goBack()
+        check(backModel.step == .welcome && back.guideHides == 1 && backModel.guideShown.isEmpty, "v2 back: going back hides the guide", "\(back.guideHides)")
+        backModel.stop()
+
+        // 52. Move to Applications.
+        let moving = FakeSystem()
+        moving.appLocation = .diskImage
+        moving.mic = .granted
+        let movingModel = OnboardingModel(startHotkey: { true }, environment: moving.environment(defaults: EphemeralDefaults()))
+        check(movingModel.needsMove, "v2 move: a copy on the disk image needs the move")
+        movingModel.begin()
+        movingModel.allow(.accessibility)
+        check(moving.settingsOpened.isEmpty && moving.guides.isEmpty, "v2 move: Allow does nothing meanwhile")
+        movingModel.stop()
+        let settled = FakeSystem()
+        check(!OnboardingModel(startHotkey: { true }, environment: settled.environment(defaults: EphemeralDefaults())).needsMove, "v2 move: a copy in place does not")
+
+        // 53. The old Input Monitoring save resumes.
+        let resume = FakeSystem()
+        resume.mic = .granted; resume.ax = true
+        let resumeDefaults = EphemeralDefaults()
+        resumeDefaults.set(3, forKey: Onboarding.progressKey)
+        let resumeModel = OnboardingModel(startHotkey: { true }, environment: resume.environment(defaults: resumeDefaults))
+        resumeModel.begin()
+        check(resumeModel.step == .engine, "v2 resume: an old Input Monitoring save resumes on the engine", "\(resumeModel.step)")
+        resumeModel.stop()
+
+        // 54. Reaching Try it finishes setup.
+        let reach = notesFake()
+        let reachDefaults = EphemeralDefaults()
+        reachDefaults.set(2, forKey: Onboarding.progressKey)
+        let reachModel = OnboardingModel(startHotkey: { true }, environment: reach.environment(defaults: reachDefaults))
+        reachModel.begin()
+        check(reachModel.step == .tryIt, "v2 done: opens on Try it", "\(reachModel.step)")
+        check(reachDefaults.bool(forKey: Onboarding.completedKey) && reachDefaults.object(forKey: Onboarding.progressKey) == nil,
+              "v2 done: reaching Try it marks setup completed and drops the saved progress")
+        reachModel.stop()
     }
 
     /// The shortcut: names, recording, storage, and the listener's decisions
@@ -1773,9 +2376,10 @@ enum StreamSelfTest {
             return Updater.parseManifest(Data(json.utf8))
         }
         let mac = #""macos":{"universal":{"update":{"name":"talkflow-macos.zip","url":"https://e/talkflow-macos.zip","sha256":"\#(sha)","size":123},"installer":{"name":"talkflow-macos.dmg","url":"https://e/talkflow-macos.dmg","sha256":"\#(sha)","size":456}}}"#
-        let windows = #""windows":{"x64":{"update":{"name":"talkflow-windows-x64-setup.exe","url":"https://e/w.exe","sha256":"\#(sha)","size":1}}}"#
+        // The real manifest keeps "windows" as an empty object (docs/releases.md).
+        let rest = #""windows":{},"linux":{}"#
 
-        let newer = manifest(platforms: mac + "," + windows + #","linux":{}"#)
+        let newer = manifest(platforms: mac + "," + rest)
         check(newer?.release?.version == "0.2.0", "manifest: the macOS update is read", String(describing: newer))
         check(newer?.release?.zipURL.absoluteString == "https://e/talkflow-macos.zip", "manifest: the update zip is chosen, not the dmg")
         check(newer?.release?.sha256 == sha, "manifest: the update's sha256 is kept for the download check")
@@ -1785,12 +2389,12 @@ enum StreamSelfTest {
         let same = manifest(version: "0.1.3", platforms: mac)
         check(same?.release.map { Updater.isNewer($0.version, than: "0.1.3") } == false, "manifest: the same version is not offered")
 
-        let windowsOnly = manifest(platforms: windows + #","linux":{}"#)
-        check(windowsOnly != nil && windowsOnly?.release == nil, "manifest: no macOS entry means no update", String(describing: windowsOnly))
+        let noMac = manifest(platforms: #""macos":{},"windows":{},"linux":{"x64":{"update":{"name":"talkflow-linux-x64.AppImage","url":"https://e/l.AppImage","sha256":"\#(sha)","size":1}}}"#)
+        check(noMac != nil && noMac?.release == nil, "manifest: no macOS entry means no update", String(describing: noMac))
         let installerOnly = manifest(platforms: #""macos":{"universal":{"installer":{"name":"talkflow-macos.dmg","url":"https://e/d.dmg","sha256":"\#(sha)","size":1}}}"#)
         check(installerOnly != nil && installerOnly?.release == nil, "manifest: a dmg alone is not an update")
 
-        let unknown = manifest(platforms: mac + #","plan9":{"mips":{"update":{"url":"https://e/x"}}},"windows":{"riscv":{"update":{}}}"#)
+        let unknown = manifest(platforms: mac + #","plan9":{"mips":{"update":{"url":"https://e/x"}}},"linux":{"riscv":{"update":{}}}"#)
         check(unknown?.release?.zipURL.absoluteString == "https://e/talkflow-macos.zip", "manifest: unknown platforms and arches are ignored")
         let otherArch = manifest(platforms: #""macos":{"arm64":{"update":{"name":"a.zip","url":"https://e/a.zip","sha256":"\#(sha)","size":1}}}"#)
         check(otherArch != nil && otherArch?.release == nil, "manifest: only the universal macOS build is used")
@@ -1953,6 +2557,206 @@ enum StreamSelfTest {
         check(InstallCounter.shouldSend(url: url, counted: false, arguments: ["talkflowd", "--onboarding"], environment: [:]),
               "opening setup (--onboarding) is a real launch and may send")
         check(!UserData.settingKeys.contains(InstallCounter.countedKey), "the flag is not in the settings backup")
+    }
+
+    /// The pill, caption and notice must show over a full-screen app's Space.
+    private static func runOverlayCases() {
+        let b = OverlayController.overlayBehavior
+        check(b.contains(.canJoinAllSpaces) && b.contains(.fullScreenAuxiliary), "overlay panels join all Spaces and full screen")
+        check(!b.contains(.moveToActiveSpace), "overlay panels do not move to the active Space")
+        check(OverlayController.overlayLevel.rawValue >= NSWindow.Level.statusBar.rawValue, "overlay panels sit at or above the status bar level")
+
+        // The pill never takes the focus.
+        check(OverlayController.overlayStyle.contains(.nonactivatingPanel) && !OverlayController.overlayStyle.contains(.titled),
+              "overlay panels are borderless and never activate talkflow")
+
+        // A hidden pill is always rebuilt at show: a fresh panel joins every current Space.
+        check(OverlayController.needsFreshPanel(exists: false, visible: false, onActiveSpace: false), "the first show builds the pill")
+        check(OverlayController.needsFreshPanel(exists: true, visible: false, onActiveSpace: true), "a hidden pill is rebuilt at the next show")
+        check(OverlayController.needsFreshPanel(exists: true, visible: true, onActiveSpace: false), "a pill off the active Space is rebuilt")
+        check(!OverlayController.needsFreshPanel(exists: true, visible: true, onActiveSpace: true), "a pill already on screen is kept")
+
+        // Screen choice. AppKit frames, primary first; window bounds in window-server coordinates.
+        let builtIn = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let right = CGRect(x: 1470, y: 0, width: 2560, height: 1440)       // CG: 1470, -484
+        let above = CGRect(x: 0, y: 956, width: 1920, height: 1080)        // CG: 0, -1080
+        let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)       // CG: -1920, -124
+        let mid = CGPoint(x: 700, y: 400)
+        let pick = OverlayController.pickScreen
+        check(pick([], nil, mid, nil) == nil, "no screens, no choice")
+        check(pick([builtIn], CGRect(x: 0, y: 0, width: 1470, height: 956), mid, 0) == 0, "one display: a full-screen window picks it")
+        check(pick([builtIn, right], CGRect(x: 1470, y: -484, width: 2560, height: 1440), mid, 0) == 1,
+              "a full-screen window on the external display picks it")
+        check(pick([builtIn, right], CGRect(x: 1000, y: 100, width: 800, height: 600), CGPoint(x: 3000, y: 700), 1) == 0,
+              "a window across two displays picks the one holding more of it")
+        check(pick([builtIn, right], CGRect(x: 1300, y: 100, width: 800, height: 600), mid, 0) == 1,
+              "more of the window on the external display picks it")
+        check(pick([builtIn, above], CGRect(x: 100, y: -900, width: 800, height: 600), mid, 0) == 1,
+              "a display above the primary is matched through the flipped y axis")
+        check(pick([builtIn, left], CGRect(x: -1800, y: 0, width: 800, height: 600), mid, 0) == 1,
+              "a display left of the primary (negative x) is matched")
+        check(pick([builtIn, right], nil, CGPoint(x: 2000, y: 700), 0) == 1, "no front window: the screen under the mouse")
+        check(pick([builtIn], CGRect(x: 1470, y: -484, width: 2560, height: 1440), mid, 0) == 0,
+              "a window left on a removed display falls back to the mouse")
+        check(pick([builtIn], CGRect(x: 1470, y: -484, width: 2560, height: 1440), CGPoint(x: 2000, y: 700), nil) == 0,
+              "window and mouse both on a removed display fall back to the first screen")
+        check(pick([builtIn, right], nil, CGPoint(x: -500, y: -500), 1) == 1, "nothing matches: the main screen")
+        check(pick([builtIn, right], nil, CGPoint(x: -500, y: -500), 7) == 0, "a main index that is gone falls back to the first screen")
+
+        // Placement: bottom-center of the chosen screen, never a frame left from an earlier layout.
+        let pf = OverlayController.pillFrame(on: builtIn, width: 150, height: 40, bottomOffset: 70)
+        check(pf == CGRect(x: 660, y: 70, width: 150, height: 40), "the pill sits bottom-center, 70 pt up", "\(pf)")
+        let pfRight = OverlayController.pillFrame(on: right, width: 150, height: 40, bottomOffset: 70)
+        check(pfRight == CGRect(x: 2675, y: 70, width: 150, height: 40) && right.contains(pfRight), "on the external display it sits inside it", "\(pfRight)")
+        if let i = pick([builtIn], CGRect(x: 1470, y: -484, width: 2560, height: 1440), CGPoint(x: 2000, y: 700), nil) {
+            let after = OverlayController.pillFrame(on: [builtIn][i], width: 150, height: 40, bottomOffset: 70)
+            check(builtIn.contains(after), "after the external display is removed the pill lands on a display that exists")
+        } else {
+            check(false, "after the external display is removed the pill lands on a display that exists", "no screen picked")
+        }
+
+        // Full-screen detection for the log line (window-server coordinates).
+        let cgBuiltIn = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let cgRight = CGRect(x: 1470, y: -484, width: 2560, height: 1440)
+        check(OverlayController.isFullScreen(window: cgBuiltIn, displays: [cgBuiltIn]), "a window covering the display is full screen")
+        check(!OverlayController.isFullScreen(window: CGRect(x: 0, y: 33, width: 1470, height: 871), displays: [cgBuiltIn]),
+              "a zoomed window under the menu bar is not full screen")
+        check(OverlayController.isFullScreen(window: cgRight, displays: [cgBuiltIn, cgRight]), "full screen on the external display")
+        check(OverlayController.isFullScreen(window: CGRect(x: 0.5, y: 0, width: 1470, height: 956), displays: [cgBuiltIn]), "half a point off still counts")
+        check(!OverlayController.isFullScreen(window: cgBuiltIn, displays: []), "no displays, not full screen")
+        let belowCamera = CGRect(x: 0, y: 33, width: 1470, height: 923)
+        check(OverlayController.isFullScreen(window: belowCamera, displays: [cgBuiltIn], topInsets: [33]),
+              "a full-screen window below the camera housing counts")
+        check(!OverlayController.isFullScreen(window: belowCamera, displays: [cgBuiltIn], topInsets: [0]),
+              "the same window on a display without a housing does not")
+
+        // The log line: one line, the values needed to diagnose, no text.
+        let line = OverlayController.showReport(.init(
+            reason: "show", rebuilt: true, policy: .accessory, appActive: false, panelClass: "NSPanel",
+            style: OverlayController.overlayStyle, level: OverlayController.overlayLevel.rawValue,
+            behavior: OverlayController.overlayBehavior, hidesOnDeactivate: false, screenIndex: 0,
+            screens: [builtIn, right], frame: pf, frontFullScreen: true, visible: true, onActiveSpace: true,
+            occlusionVisible: true, cgOnscreen: true))
+        let wanted = ["talkflowd: pill shown:", "policy=accessory", "style=borderless,nonactivating", "level=25",
+                      "behavior=canJoinAllSpaces,stationary,ignoresCycle,fullScreenAuxiliary", "hidesOnDeactivate=no",
+                      "screen=0", "screens=[0,0 1470x956; 1470,0 2560x1440]", "frame=660,70 150x40",
+                      "frontFullScreen=yes", "onActiveSpace=yes", "occlusionVisible=yes", "cgOnscreen=yes", "rebuilt=yes"]
+        let missing = wanted.filter { !line.contains($0) }
+        check(missing.isEmpty && !line.contains("\n"), "the pill log line carries every diagnostic value on one line", missing.joined(separator: " | "))
+        check(OverlayController.showReport(.init(
+            reason: "show", rebuilt: false, policy: .regular, appActive: true, panelClass: "NSPanel",
+            style: OverlayController.overlayStyle, level: 25, behavior: [], hidesOnDeactivate: true, screenIndex: nil,
+            screens: [], frame: .zero, frontFullScreen: false, visible: false, onActiveSpace: false,
+            occlusionVisible: false, cgOnscreen: false)).contains("policy=regular active=yes"),
+              "the log line names the regular policy")
+    }
+
+    /// The Home page's year calendar (ActivityGrid.swift): 12 month blocks
+    /// ending this month, sized to the card, and the levels rule.
+    private static func runActivityGridCases() {
+        report("case: the year calendar shows 12 months, lays blocks out to the width and keeps the levels rule")
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC") ?? .current
+        cal.locale = Locale(identifier: "en_US_POSIX")
+        cal.firstWeekday = 1
+        // Saturday 28 Nov 2026, midday UTC.
+        let today = Date(timeIntervalSince1970: 1_795_867_200)
+        func date(_ y: Int, _ m: Int, _ d: Int) -> Date {
+            cal.date(from: DateComponents(year: y, month: m, day: d)) ?? Date.distantPast
+        }
+
+        let months = ActivityGrid.months(today: today, calendar: cal)
+        check(months.count == 12, "12 months", "\(months.count)")
+        check(months.first == date(2025, 12, 1) && months.last == date(2026, 11, 1), "the months run 2025-12 to 2026-11",
+              "\(String(describing: months.first)) \(String(describing: months.last))")
+        check(ActivityGrid.dayCount(today: today, calendar: cal) == 363, "data days for 28 Nov 2026 is 363",
+              "\(ActivityGrid.dayCount(today: today, calendar: cal))")
+
+        func near(_ got: (perRow: Int, cell: CGFloat), _ perRow: Int, _ cell: CGFloat) -> Bool {
+            got.perRow == perRow && abs(got.cell - cell) <= 0.05
+        }
+        check(near(ActivityGrid.blocksPerRow(width: 840), 4, 24.13), "width 840: 4 per row, cell 24.13", "\(ActivityGrid.blocksPerRow(width: 840))")
+        check(near(ActivityGrid.blocksPerRow(width: 552), 3, 21.12), "width 552: 3 per row, cell 21.12", "\(ActivityGrid.blocksPerRow(width: 552))")
+        check(near(ActivityGrid.blocksPerRow(width: 300), 2, 17.33), "width 300: 2 per row, cell 17.33", "\(ActivityGrid.blocksPerRow(width: 300))")
+        check(near(ActivityGrid.blocksPerRow(width: 200), 2, 11.14), "width 200: 2 per row, cell 11.14", "\(ActivityGrid.blocksPerRow(width: 200))")
+        check(near(ActivityGrid.blocksPerRow(width: 2000), 4, 26), "width 2000: 4 per row, cell clamps to 26", "\(ActivityGrid.blocksPerRow(width: 2000))")
+
+        // A block: 42 slots, the month's days in order from the right weekday, none missing.
+        for (name, first) in [("Sunday", 1), ("Monday", 2)] {
+            var c = cal
+            c.firstWeekday = first
+            let slots = ActivityGrid.slots(month: date(2026, 11, 1), calendar: c)
+            let days = slots.compactMap { $0 }
+            let lead = slots.firstIndex { $0 != nil } ?? -1
+            check(slots.count == 42 && days.count == 30, "\(name) start: Nov 2026 has 42 slots holding 30 days", "\(slots.count) \(days.count)")
+            // 1 Nov 2026 is a Sunday.
+            check(lead == (first == 1 ? 0 : 6), "\(name) start: 1 Nov lands in column \(first == 1 ? 0 : 6)", "\(lead)")
+            check(days.first == date(2026, 11, 1) && days.last == date(2026, 11, 30), "\(name) start: first and last day")
+        }
+        check(ActivityGrid.slots(month: date(2028, 2, 1), calendar: cal).compactMap { $0 }.count == 29, "Feb 2028 has 29 days")
+
+        // Height: rows of blocks, a gap between them.
+        let wide = ActivityGrid.blocksPerRow(width: 840)
+        let rows3 = 3 * ActivityGrid.blockHeight(cell: wide.cell) + 2 * ActivityGrid.blockGap
+        check(abs(ActivityGrid.height(width: 840) - rows3) < 0.01, "840 wide: three rows of blocks", "\(ActivityGrid.height(width: 840))")
+        let side = ActivityGrid.cardPadding * 2 + AppMetrics.pageSide * 2
+        let narrowest = AppMetrics.minSize.width - AppMetrics.sidebarWidth - side
+        let small = ActivityGrid.blocksPerRow(width: narrowest)
+        check(small.cell >= ActivityGrid.minCell, "minimum window: cell at least the minimum", "\(small)")
+        let used = CGFloat(small.perRow) * ActivityGrid.blockWidth(cell: small.cell) + CGFloat(small.perRow - 1) * ActivityGrid.blockGap
+        check(used <= narrowest + 0.01, "minimum window: the blocks fit the card", "\(used) > \(narrowest)")
+
+        // The levels rule, as the old grid had it.
+        let year = months.flatMap { ActivityGrid.slots(month: $0, calendar: cal) }.compactMap { $0 }.filter { $0 <= cal.startOfDay(for: today) }
+        check(year.count == 363, "every day up to today is shown", "\(year.count)")
+        let empty = ActivityGrid.levels(days: year, words: [:])
+        check(empty.count == year.count && empty.allSatisfy { $0 == 0 }, "new user: every day is level 0")
+        let end = cal.startOfDay(for: today)
+        let firstDay = ActivityGrid.levels(days: year, words: [end: 40])
+        check(firstDay.last == 4 && firstDay.dropLast().allSatisfy { $0 == 0 },
+              "first day of use: today is the top level, every day before it level 0")
+        check(ActivityGrid.level(words: 1, peak: 100) == 1 && ActivityGrid.level(words: 51, peak: 100) == 3,
+              "levels keep their old steps relative to the busiest day")
+        check(ActivityGrid.levelOpacity == [0.35, 0.55, 0.78, 1.0], "four brand steps above the empty level")
+    }
+
+    /// The words Home says (HomeInsights.swift): usual day, ratio, milestone.
+    private static func runHomeInsightsCases() {
+        report("case: Home insights - usual day, ratio and milestone")
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let today = cal.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 12)) ?? Date()
+        func day(_ ago: Int) -> Date { cal.date(byAdding: .day, value: -ago, to: today) ?? today }
+        func usual(_ words: [Int], todayWords: Int = 0, extra: [(Int, Int)] = []) -> Int? {
+            var days: [(date: Date, words: Int)] = words.enumerated().map { (day($0.offset + 1), $0.element) }
+            days.append((today, todayWords))
+            for (ago, w) in extra { days.append((day(ago), w)) }
+            return HomeInsights.usual(days: days, today: today, calendar: cal)
+        }
+        check(usual([0, 0, 100, 200, 300]) == 200, "usual: median of the nonzero days, odd count", "\(String(describing: usual([0, 0, 100, 200, 300])))")
+        check(usual([100, 200, 300, 400]) == 250, "usual: even count averages the middle two", "\(String(describing: usual([100, 200, 300, 400])))")
+        check(usual([0, 0, 100, 200]) == nil, "usual: only 2 nonzero days is nil")
+        check(usual([10, 20, 30], todayWords: 5000) == 20, "usual: today is ignored", "\(String(describing: usual([10, 20, 30], todayWords: 5000)))")
+        check(usual([100, 200], extra: [(31, 900)]) == nil, "usual: a day 31 days back is ignored")
+        check(usual([100, 200], extra: [(30, 300)]) == 200, "usual: a day 30 days back counts")
+
+        check(HomeInsights.todayRatio(today: 50, usual: 200) == 0.25, "ratio 50 of 200")
+        check(HomeInsights.todayRatio(today: 300, usual: 200) == 1.5, "ratio 300 of 200 is not capped")
+        check(HomeInsights.todayRatio(today: 10, usual: nil) == nil, "ratio with no usual is nil")
+        check(HomeInsights.todayRatio(today: 10, usual: 0) == nil, "ratio with usual 0 is nil")
+
+        check(HomeInsights.milestone(total: 0, day: 3) == nil, "milestone: total 0 is nil")
+        let big = ["11,493 words to 125,000.", "That's about 1.3 novels.", "About 227 pages, typed for you."]
+        check(HomeInsights.milestone(total: 113_507, day: 0) == big[0], "milestone 113,507 day 0", "\(String(describing: HomeInsights.milestone(total: 113_507, day: 0)))")
+        check(HomeInsights.milestone(total: 113_507, day: 1) == big[1], "milestone 113,507 day 1", "\(String(describing: HomeInsights.milestone(total: 113_507, day: 1)))")
+        check(HomeInsights.milestone(total: 113_507, day: 5) == big[2], "milestone 113,507 day 5", "\(String(describing: HomeInsights.milestone(total: 113_507, day: 5)))")
+        check(HomeInsights.milestone(total: 900, day: 0) == "100 words to 1,000." && HomeInsights.milestone(total: 900, day: 1) == "About 2 pages, typed for you.",
+              "milestone 900: two lines")
+        check(HomeInsights.milestone(total: 90_000, day: 1) == "That's about 1 novel." && HomeInsights.milestone(total: 90_000, day: 0) == "10,000 words to 100,000.",
+              "milestone 90,000: one novel")
+        check(HomeInsights.milestone(total: 400, day: 0) == "600 words to 1,000." && HomeInsights.milestone(total: 400, day: 7) == "600 words to 1,000.",
+              "milestone 400: only the next round number")
     }
 
     private static func check(_ condition: Bool, _ label: String, _ detail: String = "") {
