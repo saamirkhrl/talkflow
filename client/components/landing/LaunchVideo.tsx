@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "./visitor";
 
 const controlClass =
-  "inline-flex items-center gap-1.5 rounded-full bg-ink/80 px-3 py-1.5 text-[13px] font-medium text-paper backdrop-blur transition-colors hover:bg-ink";
+  "inline-flex items-center gap-1.5 rounded-full bg-ink/85 px-3 py-1.5 text-[13px] font-medium text-paper transition-colors hover:bg-ink";
 
 // The launch reel. It plays while it's on screen and pauses when it isn't;
 // with reduced motion it waits for a click. It plays with sound whenever the
