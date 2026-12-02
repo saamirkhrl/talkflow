@@ -63,7 +63,7 @@ Hold <kbd>fn</kbd>, speak, let go. Your words are typed into whatever app you're
 | macOS (Apple Silicon) | [Download](https://talkflow.live/download/mac-apple-silicon) |
 | macOS (Intel) | [Download](https://talkflow.live/download/mac-intel) |
 
-**Requirements:** macOS 13 or later. The speech model needs about 200 MB of disk space, plus about 575 MB for the optional, more accurate final-pass model, which downloads only if you turn on Accurate final pass in Settings. Meeting notes need macOS 14.2 or later; they can use that same larger model and, to tell voices apart (Apple Silicon only), about 21 MB of speaker models, both downloaded only when you click.
+**Requirements:** macOS 13 or later. The speech model needs about 200 MB of disk space, plus about 574 MB for the optional, more accurate final-pass model, which downloads only if you turn on Accurate final pass in Settings. Meeting notes need macOS 14.2 or later; they can use that same larger model and, to tell voices apart (Apple Silicon only), about 21 MB of speaker models, both downloaded only when you click.
 
 ### Build from source
 
