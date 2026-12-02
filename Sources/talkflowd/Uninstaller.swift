@@ -48,9 +48,9 @@ enum Uninstaller {
             steps.append(Step(title: "Keep Homebrew's whisper-cpp (\(homebrew)); talkflow does not use it. To remove it: brew uninstall whisper-cpp") {})
         }
 
-        steps.append(Step(title: "Remove saved API keys from the Keychain") {
-            APIKeys.remove(.openAI)
-            APIKeys.remove(.anthropic)
+        steps.append(Step(title: "Remove saved API keys (\(APIKeys.directory.path))") {
+            APIKeys.removeAll()
+            remove(APIKeys.directory)
         })
         let library = home.appendingPathComponent("Library")
         let leftovers = [

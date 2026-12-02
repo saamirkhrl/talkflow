@@ -42,14 +42,19 @@ if let index = CommandLine.arguments.firstIndex(of: "--enginereplay") {
 // Measures the model step for spoken corrections: `--correctiontest [dev|heldout|all|check] [text|span] [claude [<model id>]]`.
 // `check` runs no model. `claude` sends each case to Anthropic with the saved key and the
 // corrections model (`CorrectionModel.claudeModel`, or the id given after it, e.g.
-// claude-haiku-5-5); billed, synthetic sentences only, never runs unless given. Run it from
-// the installed app: only its signature may read the Keychain item without a prompt.
+// claude-haiku-5-5); billed, synthetic sentences only, never runs unless given.
+// The API key file and the reinstall check, in a temporary folder: `--keystest`.
+if CommandLine.arguments.contains("--keystest") {
+    setenv("TALKFLOW_KEYS_DIR", FileManager.default.temporaryDirectory.appendingPathComponent("talkflow-keystest-\(UUID().uuidString)").path, 1)
+    KeysSelfTest.run()
+}
+
 if let index = CommandLine.arguments.firstIndex(of: "--correctiontest") {
     CorrectionSelfTest.run(Array(CommandLine.arguments.dropFirst(index + 1)))
 }
 
-// The real Summary or Ask request on a made-up transcript, with the key in the Keychain (billed). Run from the
-// installed app: a build can't read the Keychain without a prompt. Result in $TMPDIR/talkflow-notesasktest.json.
+// The real Summary or Ask request on a made-up transcript, with the saved key (billed).
+// Result in $TMPDIR/talkflow-notesasktest.json.
 if let index = CommandLine.arguments.firstIndex(of: "--notesasktest") {
     NotesAskTest.run(Array(CommandLine.arguments.dropFirst(index + 1)))
 }

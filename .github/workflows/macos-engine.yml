@@ -128,7 +128,7 @@ jobs:
           BIN="$(swift build --show-bin-path)/talkflowd"
           TMP="$(getconf DARWIN_USER_TEMP_DIR)"
           status=0
-          for t in streamtest dictionarytest notestest; do
+          for t in streamtest dictionarytest notestest keystest; do
             "$BIN" --$t >/dev/null 2>&1 || true
             LOG="${TMP}talkflow-$t.log"
             echo "--- $t"

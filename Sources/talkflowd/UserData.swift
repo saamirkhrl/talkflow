@@ -25,7 +25,7 @@ enum UserData {
     static var settingsURL: URL { directory.appendingPathComponent("settings.json") }
 
     /// The preference keys that are the user's choices. Setup state and
-    /// API keys (kept in the Keychain) are deliberately not here.
+    /// API keys (kept apart, see `APIKeys`) are deliberately not here.
     static let settingKeys = [
         "typeWhileSpeaking", "accurateFinalPass", "finalPassTooSlow", "aiPolish", "aiCorrections", "learnedWords", "writingStyle",
         "useOpenAITranscription", "useClaudePunctuation", "claudeModel", "dashboardChart", "macHotkey",
