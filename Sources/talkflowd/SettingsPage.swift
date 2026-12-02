@@ -193,10 +193,10 @@ final class SettingsModel: ObservableObject {
                     return
                 }
                 guard self.environment.saveKey(draft, provider) else {
-                    self.keyStatus[provider.rawValue] = (true, "Could not save the key to the Keychain")
+                    self.keyStatus[provider.rawValue] = (true, "Could not save the key")
                     return
                 }
-                self.keyStatus[provider.rawValue] = (false, self.environment.isPreview ? "Saved for this preview only. Not in your Keychain." : "Saved.")
+                self.keyStatus[provider.rawValue] = (false, self.environment.isPreview ? "Saved for this preview only." : "Saved.")
                 if provider == .openAI { self.openAIDraft = ""; self.hasOpenAIKey = true; self.useOpenAI = true }
                 else { self.anthropicDraft = ""; self.hasAnthropicKey = true; self.useClaude = true }
                 self.keySuffix[provider.rawValue] = self.environment.keySuffix(provider)
@@ -528,7 +528,7 @@ struct SettingsPage: View {
                         .background(RoundedRectangle(cornerRadius: 8).fill(Palette.field))
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.ink.opacity(0.28), lineWidth: 1))
                         .onSubmit { model.saveKey(provider) }
-                        .help("Stored in your Keychain.")
+                        .help("Stored only on this Mac. Removed if you delete and reinstall talkflow.")
                         .accessibilityLabel("\(provider.name) API key")
                     Button(busy ? "Checking..." : "Save") { model.saveKey(provider) }
                         .buttonStyle(AppSecondaryButtonStyle())

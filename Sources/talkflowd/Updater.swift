@@ -336,9 +336,12 @@ final class Updater: ObservableObject {
             }
             signedWith = identity == "-" ? "an ad-hoc signature" : signingIdentity
         }
+        // So the relaunched app knows it was updated, not reinstalled, and keeps the API keys.
+        InstallIdentity.markUpdatePending()
         do {
             _ = try FileManager.default.replaceItemAt(target, withItemAt: app)
         } catch {
+            InstallIdentity.clearUpdatePending()
             return "Could not replace the app: \(error.localizedDescription)"
         }
         print("talkflowd: installed update \(version), signed with \(signedWith)")

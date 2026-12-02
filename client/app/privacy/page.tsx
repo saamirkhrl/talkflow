@@ -454,8 +454,9 @@ export default function PrivacyPage() {
           described above is sent only once.
         </li>
         <li>
-          <strong>Your own API keys</strong>, if you add any: in the macOS Keychain, never in a
-          plain file.
+          <strong>Your own API keys</strong>, if you add any: in a file in talkflow&apos;s Application
+          Support folder that only your macOS account can read, left out of Time Machine
+          backups. Deleting and reinstalling talkflow removes them.
         </li>
         <li>
           <strong>The speech engine&apos;s own log.</strong> The speech engine may keep its own log
