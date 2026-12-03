@@ -58,9 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.meetingWidget.update(recording: on)
         }
         statusBar.onStopMeeting = { [weak self] in self?.notes.stop() }
+        // The window first, then the page: opening Notes while it is already
+        // showing goes back to the list (AppWindowModel.go), which would undo it.
         meetingWidget.openWindow = { [weak self] in
-            self?.notes.showSession()
             self?.dashboard.show(.notes)
+            self?.notes.showSession()
         }
         NotificationCenter.default.addObserver(forName: .meetingWidgetChanged, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -73,8 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         statusBar.onOpenNote = { [weak self] id in
             guard let self else { return }
-            if let id { self.notes.open(id) } else { self.notes.backToList() }
+            // Same order as the recording bar's: Notes first, then the note.
             self.dashboard.show(.notes)
+            if let id { self.notes.open(id) } else { self.notes.backToList() }
         }
         statusBar.handsFree = { [weak self] in self?.hotkey.handsFree ?? false }
         statusBar.onDictationClicked = { [weak self] in
@@ -124,7 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.onboardingController?.model.fnChanged(down: false)
         }
         hotkey.onHandsFreeChange = { [weak self] on in
-            guard on, let self else { return }
+            guard let self else { return }
+            // The hint lasts exactly as long as hands-free does.
+            guard on else { self.overlay.hideHint(); return }
             self.overlay.showHint("Hands-free. Press \(Preferences.hotkey.name) to finish, Esc to cancel.")
         }
         // Another key while the shortcut is held: an app shortcut, not a dictation.

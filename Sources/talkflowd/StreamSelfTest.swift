@@ -2365,6 +2365,26 @@ enum StreamSelfTest {
         fn(false, after: 0.1)
         check(tapEvents.count == 6, "doubletap: the finishing press's release is quiet", "\(tapEvents)")
 
+        // An accidental tap just before a normal hold: the hold ends on release
+        // like any other, with hands-free on and off again in between.
+        tapEvents = []
+        fn(true, after: 5); fn(false, after: 0.1); fn(true, after: 0.2); fn(false, after: 1.0)
+        check(!tapper.handsFree && tapEvents.filter { $0 == "stop" }.count == 2
+                && tapEvents == ["start", "stop", "start", "handsfree", "handsfree-off", "stop"],
+              "doubletap: a long second press is a normal hold", "\(tapEvents)")
+        fn(true, after: 5); fn(false, after: 1.0)
+        check(tapEvents.suffix(2) == ["start", "stop"] && !tapper.handsFree, "doubletap: and leaves nothing behind", "\(tapEvents)")
+
+        // A quick second press still locks; the next press ends it as before.
+        tapEvents = []
+        fn(true, after: 5); fn(false, after: 0.1); fn(true, after: 0.2); fn(false, after: 0.1)
+        check(tapper.handsFree && tapEvents == ["start", "stop", "start", "handsfree"],
+              "doubletap: a short second press keeps hands-free", "\(tapEvents)")
+        fn(true, after: 3)
+        check(!tapper.handsFree && tapEvents.suffix(2) == ["handsfree-off", "stop"], "doubletap: and the next press ends it", "\(tapEvents)")
+        fn(false, after: 0.1)
+        check(tapEvents.count == 6, "doubletap: with a quiet release", "\(tapEvents)")
+
         tapEvents = []
         fn(true, after: 5); fn(false, after: 0.1); fn(true, after: 0.6)
         check(tapEvents == ["start", "stop", "start"] && !tapper.handsFree, "doubletap: a slow second tap is a normal hold", "\(tapEvents)")

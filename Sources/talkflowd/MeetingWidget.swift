@@ -92,15 +92,19 @@ struct MeetingWidgetView: View {
         HStack(spacing: 12) {
             // A static dot: the time running beside it already shows the recording is live.
             Circle().fill(Color(nsColor: .systemRed)).frame(width: 8, height: 8).accessibilityHidden(true)
+                .allowsHitTesting(false)
             Text(Self.clock(levels.elapsed))
                 .font(.system(size: 13, weight: .medium).monospacedDigit())
                 .foregroundColor(.white)
                 .frame(minWidth: 44, alignment: .leading)
                 .accessibilityLabel("Recording, \(Self.spoken(levels.elapsed))")
+                .allowsHitTesting(false)
             HStack(spacing: 6) {
                 level(levels.you, label: "You")
                 level(levels.others, label: "Others")
             }
+            // Drags on the meters reach the drag area behind them.
+            .allowsHitTesting(false)
             Divider().frame(height: 16).overlay(Color.white.opacity(0.2))
             Button(action: onOpen) {
                 Image(systemName: "rectangle.on.rectangle").font(.system(size: 11, weight: .medium))
@@ -117,7 +121,10 @@ struct MeetingWidgetView: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .frame(height: 40)
-        .background(Capsule().fill(Color.black.opacity(0.88)))
+        .background(ZStack {
+            Capsule().fill(Color.black.opacity(0.88))
+            WindowDragArea()
+        })
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
         .fixedSize()
     }
@@ -142,6 +149,19 @@ struct MeetingWidgetView: View {
         let s = max(0, Int(seconds))
         return s >= 60 ? "\(s / 60) minutes \(s % 60) seconds" : "\(s) seconds"
     }
+}
+
+/// Lets a drag anywhere on the bar that is not a button move the panel.
+/// `isMovableByWindowBackground` alone does nothing here: the hosting view
+/// takes the mouse down and never hands it to the window.
+private struct WindowDragArea: NSViewRepresentable {
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+    }
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 private struct WidgetStopStyle: ButtonStyle {
