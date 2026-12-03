@@ -7,6 +7,7 @@ final class SettingsModel: ObservableObject {
     /// Settings > Connections and the Foundry card, each with its own state.
     let connections = ConnectionsModel()
     let azure = AzureFoundryModel()
+    let openRouter = OpenRouterModel()
     @Published var doubleTapHandsFree = Preferences.doubleTapHandsFree {
         didSet { Preferences.doubleTapHandsFree = doubleTapHandsFree }
     }
@@ -28,8 +29,10 @@ final class SettingsModel: ObservableObject {
     let polishAvailable = Polish.isAvailable
     @Published var aiCorrections = Preferences.aiCorrections { didSet { Preferences.aiCorrections = aiCorrections } }
     var correctionsAvailable: Bool { polishAvailable || (useClaude && claudeReachable) }
-    /// Claude can be called: an Anthropic key, or a Claude deployment in Azure AI Foundry.
-    var claudeReachable: Bool { hasAnthropicKey || AzureFoundry.claude != nil }
+    /// Claude can be called: an Anthropic key, a Claude deployment in Azure AI Foundry, or a Claude model on OpenRouter.
+    var claudeReachable: Bool {
+        hasAnthropicKey || AzureFoundry.claude != nil || OpenRouter.current.map { OpenRouter.usableForClaude($0.model) } == true
+    }
     /// Whether AI corrections would run on Claude rather than on this Mac: only
     /// without Apple Intelligence, with Claude punctuation on (Dictation.correct
     /// picks `.claude` when `CorrectionModel.isAvailable` is false). The words
@@ -161,6 +164,7 @@ final class SettingsModel: ObservableObject {
         let final = useOpenAI && hasOpenAIKey ? "OpenAI \(CloudTranscriber.model), your key" : local
         let punctuation: String
         if useClaude, let azure = AzureFoundry.claude { punctuation = "\(azure.deployment), Azure AI Foundry" }
+        else if useClaude, let c = OpenRouter.current, OpenRouter.usableForClaude(c.model) { punctuation = "\(c.model), OpenRouter" }
         else if useClaude && hasAnthropicKey { punctuation = "\(claudeModel.title), your key" }
         else if aiPolish && polishAvailable { punctuation = "Apple Intelligence, on this Mac" }
         else { punctuation = "Built-in rules only" }
@@ -341,11 +345,12 @@ struct SettingsPage: View {
                     keyCard(.openAI)
                 }
                 AppCard { AzureFoundryCard(model: model.azure) }
+                AppCard { OpenRouterCard(model: model.openRouter) }
             }
         case .notes:
             AppCard {
                 notesKeyRow
-                if model.azure.connected == nil, let p = model.notesProvider {
+                if model.azure.connected == nil, model.openRouter.connected == nil, let p = model.notesProvider {
                     RowDivider()
                     notesModelRow(p)
                 }
@@ -582,7 +587,7 @@ struct SettingsPage: View {
         case .openAI:
             return model.hasAnthropicKey ? "Used for transcription. Meeting notes use the Anthropic key."
                 : "Used for transcription and meeting notes."
-        case .azure:
+        case .azure, .openRouter:
             return "Set up below."
         }
     }
@@ -603,7 +608,7 @@ struct SettingsPage: View {
 
     private var notesKeyRow: some View {
         row("Summaries and questions", lines: { note(notesHelp) }, control: {
-            if model.notesProvider == nil && model.azure.connected == nil {
+            if model.notesProvider == nil && model.azure.connected == nil && model.openRouter.connected == nil {
                 Button("Add key") { window.settingsGroup = .apiKeys }.buttonStyle(AppSecondaryButtonStyle())
             }
         })
@@ -612,6 +617,9 @@ struct SettingsPage: View {
     private var notesHelp: String {
         if let azure = model.azure.connected {
             return "On, with \(azure.deployment) in your Azure AI Foundry resource \(azure.resourceName). Each summary and question sends the meeting's transcript there, billed to your Azure account. The audio never leaves this Mac."
+        }
+        if let c = model.openRouter.connected {
+            return "On, with \(c.model) on OpenRouter. Each summary and question sends the meeting's transcript there, billed to your OpenRouter account. The audio never leaves this Mac."
         }
         guard let p = model.notesProvider else {
             return "Add an Anthropic or OpenAI key to get summaries and answers."

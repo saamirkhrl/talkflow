@@ -63,6 +63,7 @@ Hold <kbd>fn</kbd>, speak, let go. Your words are typed into whatever app you're
   - **Claude can read your notes.** A local MCP server (`talkflowd --mcp`) lets Claude Code, Claude Desktop and other MCP apps list, search and read your meeting notes. Read-only, no account, no network.
   - **Encrypted sync.** Keeps notes in step across your Macs through a folder you pick, such as one in iCloud Drive. Notes are sealed on your Mac with a key only your Macs hold; audio is never synced.
   - **Azure AI Foundry.** Use a Claude or OpenAI model deployed in your own Foundry resource instead of a direct key (Settings > API keys).
+  - **OpenRouter.** Use any model on OpenRouter with your own key for meeting notes; a Claude model also handles punctuation and corrections (Settings > API keys).
 
 ## Download
 
@@ -117,6 +118,7 @@ If an earlier talkflow set the engine up with Homebrew's `whisper-cpp`, talkflow
   - *The MCP server* runs only when an MCP app you set up starts it, talks to that app over a local pipe (no network port), and is read-only. While the switch is off it answers every request with nothing. What the connected app does with what it reads is up to that app.
   - *Encrypted sync* seals each note with AES-GCM using a 256-bit key kept beside your API keys in `~/Library/Application Support/com.samir.talkflow/sync-key` (readable only by you), and writes only the sealed files to the folder you pick. File and folder names are keyed hashes, so the folder doesn't reveal which note is which. The key reaches another Mac only if you carry its recovery code there yourself. There is no talkflow server.
   - *Azure AI Foundry* sends the same transcript text the key option above would send, to your own Foundry resource instead, billed to your Azure account.
+  - *OpenRouter* sends the same transcript text to OpenRouter, and on to the model you chose, only once you save a key, billed to your OpenRouter account. Audio never leaves your Mac.
 - **Update checks.** The app checks GitHub for updates shortly after it starts (when you're online), every few hours while it runs, and when you open the app window. It downloads only the release's small manifest file. Updates install only when you click, and only if the download matches the release's sha256 checksum. See [docs/releases.md](docs/releases.md).
 - **Install count.** The first time an official release runs while online, it sends one empty request so installs can be counted. It sends no ID and nothing about you, your computer or your usage, and once it succeeds it never sends again. Builds from source send nothing. See [docs/telemetry.md](docs/telemetry.md).
 - **Your data** lives in one folder: `~/Library/Application Support/talkflow/`. `stats.json` holds your stats and `settings.json` your settings and learned words. Meeting notes are in `notes/<id>/` there (the transcript, the note's details and any summary or questions); apart from learned words, they are the only text of what was said that talkflow keeps.

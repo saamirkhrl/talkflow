@@ -46,7 +46,7 @@ enum ClaudePolish {
         ]
         var request = URLRequest(url: target.url)
         if let deployment = target.model {
-            // A Foundry deployment: low effort (Haiku takes none), and no Anthropic-only beta header.
+            // A Foundry deployment or OpenRouter model: low effort (Haiku takes none), and no Anthropic-only beta header.
             if !deployment.lowercased().contains("haiku") { body["output_config"] = ["effort": "low"] }
         } else if model != .haiku {
             // Thinking cannot be turned off on these models; low effort keeps

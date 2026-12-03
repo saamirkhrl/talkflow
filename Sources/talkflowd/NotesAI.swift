@@ -93,11 +93,21 @@ struct NotesAccess: Equatable {
     /// shape of the API (Claude's Messages or OpenAI's Responses) and `model` only a stand-in for the
     /// deployment's options (AzureFoundry.standIn).
     let azure: AzureFoundry.Config?
+    /// Set when the requests go to OpenRouter instead (the Messages shape, so `provider` is Anthropic and
+    /// `model` only a stand-in for the model's options, OpenRouter.standIn).
+    let openRouter: OpenRouter.Config?
 
-    fileprivate init(provider: NotesProvider, model: NotesAIModel, azure: AzureFoundry.Config? = nil) {
+    fileprivate init(provider: NotesProvider, model: NotesAIModel, azure: AzureFoundry.Config? = nil,
+                     openRouter: OpenRouter.Config? = nil) {
         self.provider = provider
         self.model = model
         self.azure = azure
+        self.openRouter = openRouter
+    }
+
+    /// OpenRouter, when it is set up: after Foundry, before the direct keys.
+    static func openRouter(_ c: OpenRouter.Config) -> NotesAccess {
+        NotesAccess(provider: .anthropic, model: OpenRouter.standIn(model: c.model), openRouter: c)
     }
 
     /// Foundry, when it is set up: the user chose it on purpose, so it comes before the direct keys.
@@ -106,16 +116,28 @@ struct NotesAccess: Equatable {
     }
 
     /// The id sent as `model`: the deployment's name on Foundry.
-    var modelID: String { azure?.deployment ?? model.rawValue }
+    var modelID: String { azure?.deployment ?? openRouter?.model ?? model.rawValue }
 
     /// Which saved key the requests use.
-    var keyProvider: APIKeys.Provider { azure == nil ? provider.keyProvider : .azure }
+    var keyProvider: APIKeys.Provider {
+        if azure != nil { return .azure }
+        if openRouter != nil { return .openRouter }
+        return provider.keyProvider
+    }
 
     /// Where the transcript is sent, in the words the confirmation and the disclosure use.
-    var destination: String { azure.map { "Azure AI Foundry (\($0.resourceName))" } ?? provider.name }
+    var destination: String {
+        if let azure { return "Azure AI Foundry (\(azure.resourceName))" }
+        if let openRouter { return "OpenRouter (\(openRouter.model))" }
+        return provider.name
+    }
 
     /// What the one-time confirmation is remembered under: a Foundry resource is asked about on its own.
-    var confirmationKey: String { azure.map { "azure:\($0.endpoint.host ?? "")" } ?? provider.rawValue }
+    var confirmationKey: String {
+        if let azure { return "azure:\(azure.endpoint.host ?? "")" }
+        if let openRouter { return "openrouter:\(openRouter.model)" }
+        return provider.rawValue
+    }
 
     /// Nil when there is no key. Anthropic when that key exists, otherwise OpenAI. A stored model id that is
     /// unknown or belongs to the other provider falls back to the cheapest model.
@@ -137,6 +159,7 @@ struct NotesAccess: Equatable {
                                             deployment: Preferences.azureDeployment, hasKey: hasKey(.azure)) {
             return .azure(config)
         }
+        if let c = OpenRouter.config(model: Preferences.openRouterModel, hasKey: hasKey(.openRouter)) { return .openRouter(c) }
         return resolve(hasAnthropic: { hasKey(.anthropic) }, hasOpenAI: { hasKey(.openAI) },
                 anthropicModel: Preferences.notesAnthropicModel, openAIModel: Preferences.notesOpenAIModel)
     }
@@ -549,11 +572,13 @@ enum NotesAI {
     /// The provider's own endpoint, or the user's Foundry resource.
     static func url(_ access: NotesAccess) -> URL {
         if let azure = access.azure { return access.provider == .anthropic ? azure.messagesURL : azure.responsesURL }
+        if access.openRouter != nil { return OpenRouter.messagesURL }
         return access.provider == .anthropic ? anthropicURL : openAIURL
     }
 
     static func headers(_ access: NotesAccess, _ key: String) -> [String: String] {
         if let azure = access.azure { return azure.authHeaders(key).merging(["content-type": "application/json"]) { a, _ in a } }
+        if access.openRouter != nil { return OpenRouter.headers(key) }
         return access.provider == .anthropic ? anthropicHeaders(key) : openAIHeaders(key)
     }
 
