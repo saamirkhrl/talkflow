@@ -18,8 +18,16 @@ enum APIKeys {
     enum Provider: String {
         case openAI = "openai"
         case anthropic = "anthropic"
+        /// The key of the user's own Microsoft Foundry resource (AzureFoundry).
+        case azure = "azure"
 
-        var name: String { self == .openAI ? "OpenAI" : "Anthropic" }
+        var name: String {
+            switch self {
+            case .openAI: return "OpenAI"
+            case .anthropic: return "Anthropic"
+            case .azure: return "Azure AI Foundry"
+            }
+        }
     }
 
     /// TALKFLOW_KEYS_DIR is for tests only, so they never touch the real keys.

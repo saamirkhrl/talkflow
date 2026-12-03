@@ -175,7 +175,7 @@ struct NoteAskPage: View {
         if case .ask(let q) = assistant.pending {
             VStack(alignment: .leading, spacing: 14) {
                 questionBubble(q)
-                NotesConfirmCard(provider: access.provider, onSend: { assistant.confirmSend() },
+                NotesConfirmCard(provider: access.destination, onSend: { assistant.confirmSend() },
                                  onCancel: { assistant.cancelPending() })
             }
             .id("pending")

@@ -27,6 +27,8 @@ enum WindowPreview {
 /// run, so neither ever reads or writes the user's own.
 enum PreviewSandbox {
     static let suiteName = "com.samir.talkflow.preview"
+    /// True inside a preview or snapshot run, so nothing there asks macOS for a permission (calendar access).
+    private(set) static var active = false
     private static var folder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("talkflow-preview-data")
     }
@@ -34,6 +36,7 @@ enum PreviewSandbox {
     /// First thing, before anything reads a setting, `UserData.directory`
     /// or `StatsStore.shared`.
     static func enter() {
+        active = true
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         setenv("TALKFLOW_DATA_DIR", folder.path, 1)
@@ -53,6 +56,7 @@ enum PreviewSandbox {
     }
 
     static func leave() {
+        active = false
         UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.removeItem(at: NotesModel.previewRoot)

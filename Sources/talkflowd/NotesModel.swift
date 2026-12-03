@@ -43,6 +43,9 @@ final class NotesModel: ObservableObject {
     let assistant: NoteAssistant
     /// true when a meeting starts recording, false when it stops (the menu bar icon).
     var onRecordingChange: ((Bool) -> Void)?
+    /// A note was deleted (EncryptedSync forgets it), or one is newly ready (sync sends it). Set by AppDelegate.
+    var onNoteDeleted: ((String) -> Void)?
+    var onNoteReady: ((String) -> Void)?
     /// Opens Settings at API keys (key banner, Summary and Ask tabs). Set by AppWindowModel.
     var openKeySettings: (() -> Void)?
     /// Asks before deleting; replaced in tests. Default: NSAlert (see below).
@@ -168,12 +171,13 @@ final class NotesModel: ObservableObject {
 
     // MARK: - Recording
 
-    func start() {
+    /// `title` is the calendar event's, when notes start from the meeting popup; empty otherwise.
+    func start(title: String = "") {
         guard canStart else { problem = startBlockedReason; return }
-        sessionTitle = ""
+        sessionTitle = title
         let meta: NoteMeta
         do {
-            meta = try store.create(title: "", started: Date())
+            meta = try store.create(title: title, started: Date())
         } catch {
             problem = "talkflow couldn't make a folder for this meeting."
             Self.log("couldn't create a note folder (\(type(of: error)))")
@@ -293,6 +297,7 @@ final class NotesModel: ObservableObject {
             try? store.save(meta)
             Self.log("notes written: \(transcript.turns.count) turns, \(meta.speakers.count) speakers, audio deleted: \(gone ? "yes" : "NO")")
             assistant.transcriptSaved(id)
+            if gone { onNoteReady?(id) }
             let wasWatching = route == .session
             session = nil
             refresh()
@@ -495,6 +500,7 @@ final class NotesModel: ObservableObject {
             do {
                 try store.delete(id)
                 assistant.forget(id)
+                onNoteDeleted?(id)
                 ok += 1
             } catch {
                 failed += 1
@@ -524,6 +530,7 @@ final class NotesModel: ObservableObject {
         }
         Self.log("note deleted")
         assistant.forget(id)
+        onNoteDeleted?(id)
         if route == .detail(id) { route = .list }
         refresh()
     }

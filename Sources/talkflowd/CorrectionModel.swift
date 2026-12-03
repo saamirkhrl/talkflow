@@ -532,38 +532,36 @@ enum CorrectionModel {
 
     // MARK: - Claude
 
-    private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
-
     /// The same request as `ClaudePolish.run`, with this step's prompt and its own model. Calls
     /// `completion` with the reply, or a failure category (never a response body or
     /// any text). Returns the task so the budget can cancel it.
     static func askClaude(_ text: String, model: String = claudeModel, timeout: TimeInterval = claudeBudget, completion: @escaping (String?, String?) -> Void) -> URLSessionDataTask? {
-        guard let key = APIKeys.key(for: .anthropic) else {
+        guard let target = AzureFoundry.claudeTarget() else {
             completion(nil, "no API key")
             return nil
         }
+        let model = target.model ?? model
         var body: [String: Any] = [
             "model": model,
             "max_tokens": 1024,
             "system": instructions(for: mode),
             "messages": [["role": "user", "content": prompt(for: text)]]
         ]
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: target.url)
         // Haiku 4.5 takes no effort setting; every later model thinks, and low
         // effort keeps it short.
-        if model != ClaudePolish.Model.haiku.rawValue { body["output_config"] = ["effort": "low"] }
+        if !model.lowercased().contains("haiku") { body["output_config"] = ["effort": "low"] }
         // A safety classifier declining dictated text re-runs it on the recommended
         // fallback model instead of failing. Haiku models have no server-side
         // fallback, so they are sent without one.
-        if !model.hasPrefix("claude-haiku") {
+        if target.model == nil, !model.hasPrefix("claude-haiku") {
             body["fallbacks"] = "default"
             request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
         }
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        request.setValue(key, forHTTPHeaderField: "x-api-key")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        for (name, value) in target.headers { request.setValue(value, forHTTPHeaderField: name) }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 

@@ -2269,6 +2269,8 @@ enum StreamSelfTest {
         monitor.onStart = { events.append("start") }
         monitor.onStop = { events.append("stop") }
         monitor.onInterrupt = { events.append("interrupt") }
+        // These checks press keys back to back with the real clock; double tap is checked on its own below.
+        monitor.doubleTapEnabled = { false }
 
         monitor.flagsChanged(keycode: 58, flags: flags(.leftOption))
         monitor.flagsChanged(keycode: 58, flags: flags())
@@ -2337,6 +2339,67 @@ enum StreamSelfTest {
         events = []
         monitor.resync(flags: flags(.leftShift, .leftCommand))
         check(events.isEmpty, "hotkey: a resync never starts a dictation", "\(events)")
+
+        // Double tap: hands-free dictation, on a fake clock.
+        let tapper = HotkeyMonitor(spec: .fn, followsPreferences: false)
+        var clock = Date(timeIntervalSince1970: 1000)
+        tapper.now = { clock }
+        tapper.doubleTapEnabled = { true }
+        var tapEvents: [String] = []
+        tapper.onStart = { tapEvents.append("start") }
+        tapper.onStop = { tapEvents.append("stop") }
+        tapper.onInterrupt = { tapEvents.append("interrupt") }
+        tapper.onHandsFreeChange = { tapEvents.append($0 ? "handsfree" : "handsfree-off") }
+        func fn(_ down: Bool, after seconds: TimeInterval) {
+            clock = clock.addingTimeInterval(seconds)
+            tapper.flagsChanged(keycode: 63, flags: down ? .maskSecondaryFn : [])
+        }
+        fn(true, after: 0); fn(false, after: 0.1); fn(true, after: 0.2)
+        check(tapEvents == ["start", "stop", "start", "handsfree"] && tapper.handsFree, "doubletap: two quick taps start hands-free", "\(tapEvents)")
+        fn(false, after: 0.1)
+        check(tapEvents.count == 4 && tapper.handsFree, "doubletap: letting go keeps hands-free going", "\(tapEvents)")
+        tapper.keyDown(keycode: 0, isRepeat: false)
+        check(tapEvents.count == 4 && tapper.handsFree, "doubletap: typing does not end hands-free", "\(tapEvents)")
+        fn(true, after: 5)
+        check(tapEvents.suffix(2) == ["handsfree-off", "stop"] && !tapper.handsFree, "doubletap: the next press finishes it", "\(tapEvents)")
+        fn(false, after: 0.1)
+        check(tapEvents.count == 6, "doubletap: the finishing press's release is quiet", "\(tapEvents)")
+
+        tapEvents = []
+        fn(true, after: 5); fn(false, after: 0.1); fn(true, after: 0.6)
+        check(tapEvents == ["start", "stop", "start"] && !tapper.handsFree, "doubletap: a slow second tap is a normal hold", "\(tapEvents)")
+        fn(false, after: 1)
+        check(tapEvents == ["start", "stop", "start", "stop"], "doubletap: and ends on release", "\(tapEvents)")
+
+        tapEvents = []
+        fn(true, after: 5); fn(false, after: 1.0); fn(true, after: 0.1)
+        check(tapEvents == ["start", "stop", "start"] && !tapper.handsFree, "doubletap: a long hold then a tap is not a double tap", "\(tapEvents)")
+        fn(false, after: 1)
+
+        tapEvents = []
+        fn(true, after: 5); fn(false, after: 0.1); fn(true, after: 0.1); fn(false, after: 0.1)
+        tapper.keyDown(keycode: HotkeyMonitor.escapeKeycode, isRepeat: false)
+        check(tapEvents == ["start", "stop", "start", "handsfree", "handsfree-off", "interrupt"] && !tapper.handsFree,
+              "doubletap: Escape cancels hands-free", "\(tapEvents)")
+
+        tapEvents = []
+        fn(true, after: 5); fn(false, after: 0.1); fn(true, after: 0.1); fn(false, after: 0.1)
+        tapper.resync(flags: [])
+        check(tapper.handsFree && tapEvents.last == "handsfree", "doubletap: a resync never ends hands-free", "\(tapEvents)")
+        tapper.finishHandsFree()
+        check(tapEvents.suffix(2) == ["handsfree-off", "stop"] && !tapper.handsFree, "doubletap: the menu can finish it", "\(tapEvents)")
+
+        tapEvents = []
+        tapper.doubleTapEnabled = { false }
+        fn(true, after: 5); fn(false, after: 0.1); fn(true, after: 0.1); fn(false, after: 0.1)
+        check(tapEvents == ["start", "stop", "start", "stop"] && !tapper.handsFree, "doubletap: off in Settings means two plain taps", "\(tapEvents)")
+        tapper.doubleTapEnabled = { true }
+
+        tapEvents = []
+        tapper.startHandsFree()
+        check(tapEvents == ["start", "handsfree"] && tapper.handsFree, "doubletap: the menu can start hands-free", "\(tapEvents)")
+        fn(true, after: 1); fn(false, after: 0.1)
+        check(tapEvents == ["start", "handsfree", "handsfree-off", "stop"], "doubletap: Fn finishes a menu-started one", "\(tapEvents)")
 
         // Recorder.stop's guard against a hung AVAudioEngine.stop().
         check(Recorder.finishes(within: 1) {}, "recorder: a prompt stop counts as finished")

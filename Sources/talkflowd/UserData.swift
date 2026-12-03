@@ -32,6 +32,9 @@ enum UserData {
         "dictationLanguage",
         // Words added by hand on the Dictionary page (see `WordList`).
         "dictionaryAddedWords",
+        // Comfort settings only. The opt-ins that reach outside talkflow (calendar, MCP access, sync, Azure)
+        // are left out on purpose: a reinstall asks for them again, like the API keys.
+        "doubleTapHandsFree", "meetingWidget", "menuClickShowsMenu",
     ]
 
     private static var observer: NSObjectProtocol?

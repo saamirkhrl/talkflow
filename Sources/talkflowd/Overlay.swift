@@ -418,8 +418,18 @@ final class OverlayController {
     /// text is in, and the user still has to be able to read why it came out
     /// the way it did. Clears itself after a few seconds.
     func showError(_ message: String) {
+        showNotice(message, isError: true)
+    }
+
+    /// A neutral line above the pill, such as how to finish a hands-free dictation. Same place and life as
+    /// `showError`, without the red.
+    func showHint(_ message: String) {
+        showNotice(message, isError: false)
+    }
+
+    private func showNotice(_ message: String, isError: Bool) {
         DispatchQueue.main.async { [self] in
-            print("talkflowd: pill error: \(message)")
+            if isError { print("talkflowd: pill error: \(message)") }
             // Same reason as the pill: a notice not on screen is built fresh.
             if let old = noticePanel, !old.isVisible || !old.isOnActiveSpace {
                 Self.retire(old)
@@ -444,6 +454,8 @@ final class OverlayController {
             let captionTop = captionPanel?.isVisible == true ? (captionPanel?.frame.maxY ?? pillTop) : pillTop
             noticePanel.setFrame(NSRect(x: (screen.frame.midX - width / 2).rounded(), y: captionTop + 10, width: width, height: height), display: true)
             noticePanel.contentView?.subviews.first?.frame = NSRect(x: padding, y: (height - dot) / 2, width: dot, height: dot)
+            noticePanel.contentView?.subviews.first?.layer?.backgroundColor = (isError ? NSColor.systemRed : NSColor.white.withAlphaComponent(0.7)).cgColor
+            noticePanel.contentView?.layer?.borderColor = (isError ? NSColor.systemRed.withAlphaComponent(0.6) : NSColor.white.withAlphaComponent(0.15)).cgColor
             noticeLabel.frame = NSRect(x: padding + dot + gap, y: (height - ceil(fitted.height)) / 2 - 1,
                                        width: ceil(fitted.width) + 2, height: ceil(fitted.height))
             noticePanel.orderFrontRegardless()

@@ -435,7 +435,7 @@ final class Dictation {
 
     /// Whether this hold's punctuation pass goes to Claude.
     static var claudePolishes: Bool {
-        Preferences.useClaudePunctuation && APIKeys.hasKey(.anthropic)
+        Preferences.useClaudePunctuation && AzureFoundry.claudeAvailable
     }
 
     private func transcribeLocally(session: HoldSession, completion: @escaping (Transcriber.Result?) -> Void) {

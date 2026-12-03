@@ -1,6 +1,13 @@
 import AppKit
 import Foundation
 
+// `--mcp` makes this same binary a local, read-only MCP server for Claude Desktop and Claude Code (MCPServer).
+// It must run before the log redirection below: stdout is the protocol's transport, not a log file. It also runs
+// before the single-instance guard, because it is a second process alongside the app and shares its notes.
+if CommandLine.arguments.contains("--mcp") {
+    MCPServer.run()
+}
+
 // Redirect our own stdout/stderr to the log file directly, rather than relying
 // on the LaunchAgent plist's StandardOutPath (which only applies when launchd
 // itself starts the process). Anything else that can launch this app - Finder,
@@ -175,6 +182,25 @@ if let index = CommandLine.arguments.firstIndex(of: "--pilltest") {
 // rules. Results in $TMPDIR/talkflow-dictionarytest.log.
 if CommandLine.arguments.contains("--dictionarytest") {
     DictionarySelfTest.run()
+}
+
+// Pure logic and a temporary notes folder, like --notestest: the MCP server's
+// replies to plain requests. Results in $TMPDIR/talkflow-mcptest.log.
+if CommandLine.arguments.contains("--mcptest") {
+    MCPSelfTest.run()
+}
+
+// Opt-in encrypted sync, on two temporary note stores and one temporary sync
+// folder, with the key file also in a temporary folder.
+// Pure logic, like --dictionarytest: meeting links, when a meeting is offered, Azure AI Foundry endpoints
+// and where notes requests go, the recording bar's place. Results in $TMPDIR/talkflow-connectionstest.log.
+if CommandLine.arguments.contains("--connectionstest") {
+    ConnectionsSelfTest.run()
+}
+
+if CommandLine.arguments.contains("--synctest") {
+    setenv("TALKFLOW_KEYS_DIR", FileManager.default.temporaryDirectory.appendingPathComponent("talkflow-synctest-\(UUID().uuidString)").path, 1)
+    SyncSelfTest.run()
 }
 
 // Pure logic and storage in a temporary folder, like --dictionarytest: the note taker's merge, speaker,

@@ -27,27 +27,28 @@ enum ClaudePolish {
     /// model. Past it the text goes in unpunctuated by Claude, never late.
     static let budget: TimeInterval = 6
 
-    private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
-
     /// Text only, but still the user's dictation: never cached to disk.
     private static var session: URLSession { CloudTranscriber.session }
 
     /// Calls `completion` on the main queue with the polished text, or with
     /// `text` unchanged and an error message for the pill.
     static func run(_ text: String, names: [String], keepCapitals: Bool = false, completion: @escaping (String, String?) -> Void) {
-        guard let key = APIKeys.key(for: .anthropic) else {
+        guard let target = AzureFoundry.claudeTarget() else {
             DispatchQueue.main.async { completion(text, "Claude: no API key saved") }
             return
         }
         let model = Preferences.claudeModel
         var body: [String: Any] = [
-            "model": model.rawValue,
+            "model": target.model ?? model.rawValue,
             "max_tokens": 4096,
             "system": Polish.instructions,
             "messages": [["role": "user", "content": text]]
         ]
-        var request = URLRequest(url: endpoint)
-        if model != .haiku {
+        var request = URLRequest(url: target.url)
+        if let deployment = target.model {
+            // A Foundry deployment: low effort (Haiku takes none), and no Anthropic-only beta header.
+            if !deployment.lowercased().contains("haiku") { body["output_config"] = ["effort": "low"] }
+        } else if model != .haiku {
             // Thinking cannot be turned off on these models; low effort keeps
             // it short. Haiku 4.5 takes no effort setting.
             body["output_config"] = ["effort": "low"]
@@ -59,8 +60,7 @@ enum ClaudePolish {
         request.httpMethod = "POST"
         request.timeoutInterval = budget
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        request.setValue(key, forHTTPHeaderField: "x-api-key")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        for (name, value) in target.headers { request.setValue(value, forHTTPHeaderField: name) }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 

@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var notes = NotesModel.live()
     private lazy var dashboard = DashboardController(notes: notes)
     private var statusBar: StatusBar!
+    /// The recording bar at the bottom of the screen during a meeting.
+    private lazy var meetingWidget = MeetingWidgetController(notes: notes)
+    /// The "meeting starting" popup (opt-in, Settings > Connections).
+    private let meetingPrompt = MeetingPromptController()
     private var dictation: Dictation!
     /// Made the first time setup is shown, and kept (with its engine
     /// download) after its window closes.
@@ -49,8 +53,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar.onStateChange = { state in if state == .idle { DockIcon.dictationEnded() } }
         statusBar.onSettingsClicked = { [weak self] in self?.dashboard.show(.settings) }
         // The menu bar shows a meeting being recorded and can stop it, window open or not.
-        notes.onRecordingChange = { [weak self] on in self?.statusBar.setMeetingRecording(on) }
+        notes.onRecordingChange = { [weak self] on in
+            self?.statusBar.setMeetingRecording(on)
+            self?.meetingWidget.update(recording: on)
+        }
         statusBar.onStopMeeting = { [weak self] in self?.notes.stop() }
+        meetingWidget.openWindow = { [weak self] in
+            self?.notes.showSession()
+            self?.dashboard.show(.notes)
+        }
+        NotificationCenter.default.addObserver(forName: .meetingWidgetChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.meetingWidget.update(recording: self.notes.isRecording)
+        }
+        statusBar.onStartMeeting = { [weak self] in self?.startMeeting(title: "") }
+        statusBar.meetingBlockedReason = { [weak self] in self?.notes.startBlockedReason }
+        statusBar.recentNotes = { [weak self] in
+            (self?.notes.notes ?? []).map { ($0.id, $0.title.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled meeting" : $0.title) }
+        }
+        statusBar.onOpenNote = { [weak self] id in
+            guard let self else { return }
+            if let id { self.notes.open(id) } else { self.notes.backToList() }
+            self.dashboard.show(.notes)
+        }
+        statusBar.handsFree = { [weak self] in self?.hotkey.handsFree ?? false }
+        statusBar.onDictationClicked = { [weak self] in
+            guard let self else { return }
+            if self.hotkey.handsFree { self.hotkey.finishHandsFree() }
+            else if self.hotkey.isRunning { self.hotkey.startHandsFree() }
+            else { self.onboarding.show() }
+        }
+        // Opt-in: watches the calendar only once the user has turned it on.
+        meetingPrompt.startNotes = { [weak self] title in self?.startMeeting(title: title) }
+        meetingPrompt.notesRecording = { [weak self] in self?.notes.isRecording ?? false }
+        CalendarWatcher.shared.onDue = { [weak self] meeting in self?.meetingPrompt.show(meeting) }
+        CalendarWatcher.shared.apply()
+        // Opt-in encrypted sync of the notes through a folder the user picked.
+        notes.onNoteDeleted = { SyncService.shared.noteDeleted($0) }
+        notes.onNoteReady = { _ in SyncService.shared.syncNow() }
+        SyncService.shared.onPulled = { [weak self] in self?.notes.refresh() }
+        SyncService.shared.apply()
         // Finds recordings an earlier run left unfinished; the Notes page offers to finish or delete them.
         notes.refresh()
         dashboard.setupNeeded = statusBar.setupNeeded
@@ -64,6 +106,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.onStop = { [weak self] in
             self?.dictation.finish()
             self?.onboardingController?.model.fnChanged(down: false)
+        }
+        hotkey.onHandsFreeChange = { [weak self] on in
+            guard on, let self else { return }
+            self.overlay.showHint("Hands-free. Press \(Preferences.hotkey.name) to finish, Esc to cancel.")
         }
         // Another key while the shortcut is held: an app shortcut, not a dictation.
         hotkey.onInterrupt = { [weak self] in
@@ -101,6 +147,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startUpdateChecks()
         stopOnSIGTERM()
         print("talkflowd: ready. Hold \(Preferences.hotkey.name) to dictate.")
+    }
+
+    /// From the menu bar or the meeting popup. When it cannot start (no permission for the Mac's sound yet,
+    /// notes still being written), the window opens on Notes, which says why and how to fix it.
+    private func startMeeting(title: String) {
+        notes.start(title: title)
+        if !notes.isRecording { dashboard.show(.notes) }
     }
 
     /// A menu bar app has no menus of its own, and text fields only get

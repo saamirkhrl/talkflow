@@ -1,12 +1,14 @@
 import AppKit
 
 /// Minimal menu bar indicator: a bars glyph (matching the app icon) tinted by
-/// state, with a small dot on it while a meeting is being recorded. A left
-/// click opens the talkflow window; a right click or Control-click shows a
-/// short menu with Open talkflow, the writing style, Settings and Quit (and
-/// "Update to X.Y.Z..." while a newer version is available, "Finish setup..."
-/// while something setup gives talkflow is missing, "Stop and write notes"
-/// while a meeting records).
+/// state, with a small dot on it while a meeting is being recorded. A click
+/// shows the menu: Open talkflow, Start dictation (hands-free), Take meeting
+/// notes, Recent notes, the writing style, Settings and Quit (and "Update to
+/// X.Y.Z..." while a newer version is available, "Finish setup..." while
+/// something setup gives talkflow is missing, "Stop and write notes" while a
+/// meeting records). With "Click shows the menu" off in Settings, a left
+/// click opens the window instead and the menu is on right click or
+/// Control-click, as before.
 final class StatusBar: NSObject, NSMenuDelegate {
     enum State {
         case idle
@@ -51,6 +53,23 @@ final class StatusBar: NSObject, NSMenuDelegate {
     private let stopMeetingItem = NSMenuItem(title: "Stop and write notes", action: nil, keyEquivalent: "")
     private let meetingSeparator = NSMenuItem.separator()
 
+    /// Starts a hands-free dictation, or finishes the one running. Set by AppDelegate.
+    var onDictationClicked: (() -> Void)?
+    /// Whether a hands-free dictation is running, asked each time the menu opens.
+    var handsFree: () -> Bool = { false }
+    /// Starts recording a meeting. Set by AppDelegate.
+    var onStartMeeting: (() -> Void)?
+    /// Why a meeting cannot start right now, or nil. Asked each time the menu opens.
+    var meetingBlockedReason: () -> String? = { nil }
+    /// The newest notes, (id, title), for the Recent notes submenu.
+    var recentNotes: () -> [(id: String, title: String)] = { [] }
+    /// Opens one note in the window, or the notes list for nil.
+    var onOpenNote: ((String?) -> Void)?
+    private let dictationItem = NSMenuItem(title: "Start dictation", action: nil, keyEquivalent: "")
+    private let startMeetingItem = NSMenuItem(title: "Take meeting notes", action: nil, keyEquivalent: "")
+    private let recentItem = NSMenuItem(title: "Recent notes", action: nil, keyEquivalent: "")
+    private let recentMenu = NSMenu(title: "Recent notes")
+
     override init() {
         Self.keepEarlierPlace()
         item = Self.makeItem()
@@ -64,6 +83,16 @@ final class StatusBar: NSObject, NSMenuDelegate {
         menu.addItem(meetingSeparator)
         menu.addItem(withTitle: "Open talkflow", action: #selector(dashboardClicked), keyEquivalent: "")
             .target = self
+        menu.addItem(.separator())
+        dictationItem.action = #selector(dictationClicked)
+        dictationItem.target = self
+        menu.addItem(dictationItem)
+        startMeetingItem.action = #selector(startMeetingClicked)
+        startMeetingItem.target = self
+        menu.addItem(startMeetingItem)
+        recentItem.submenu = recentMenu
+        menu.addItem(recentItem)
+        menu.addItem(.separator())
         // The same setting as on the Settings page, one click away.
         let styleMenu = NSMenu(title: "Writing style")
         for style in WritingStyle.allCases {
@@ -133,11 +162,12 @@ final class StatusBar: NSObject, NSMenuDelegate {
         applyLook()
     }
 
-    /// Left click opens the window; right click or Control-click shows the
-    /// short menu.
+    /// A click shows the menu. With "Click shows the menu" off, a left click
+    /// opens the window and right click or Control-click shows the menu.
     @objc private func iconClicked(_ sender: Any?) {
         let event = NSApp.currentEvent
-        let wantsMenu = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+        let wantsMenu = Preferences.menuClickShowsMenu || event?.type == .rightMouseUp
+            || event?.modifierFlags.contains(.control) == true
         if wantsMenu { showMenu() } else { onDashboardClicked?() }
     }
 
@@ -276,6 +306,49 @@ final class StatusBar: NSObject, NSMenuDelegate {
         onStopMeeting?()
     }
 
+    @objc private func dictationClicked() {
+        onDictationClicked?()
+    }
+
+    @objc private func startMeetingClicked() {
+        onStartMeeting?()
+    }
+
+    @objc private func recentClicked(_ sender: NSMenuItem) {
+        onOpenNote?(sender.representedObject as? String)
+    }
+
+    /// The live items, refreshed each time the menu opens.
+    private func updateLiveItems() {
+        let handsFreeOn = handsFree()
+        dictationItem.title = handsFreeOn ? "Finish dictation" : "Start dictation"
+        dictationItem.toolTip = handsFreeOn ? "Types what you said, like pressing \(Preferences.hotkey.name) again."
+            : "Dictates hands-free until you press \(Preferences.hotkey.name). Double-tap \(Preferences.hotkey.name) does the same."
+        // Hidden while a meeting records: Stop and write notes is at the top then.
+        startMeetingItem.isHidden = meetingRecording
+        let blocked = meetingBlockedReason()
+        startMeetingItem.isEnabled = blocked == nil
+        startMeetingItem.toolTip = blocked ?? "Records this meeting and writes notes on this Mac."
+        recentMenu.removeAllItems()
+        let recent = recentNotes()
+        for note in recent.prefix(6) {
+            let title = note.title.count > 48 ? String(note.title.prefix(47)) + "..." : note.title
+            let item = NSMenuItem(title: title, action: #selector(recentClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = note.id
+            recentMenu.addItem(item)
+        }
+        if recent.isEmpty {
+            let none = NSMenuItem(title: "No notes yet", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            recentMenu.addItem(none)
+        }
+        recentMenu.addItem(.separator())
+        let all = NSMenuItem(title: "All notes", action: #selector(recentClicked(_:)), keyEquivalent: "")
+        all.target = self
+        recentMenu.addItem(all)
+    }
+
     /// Shows the meeting dot on the icon and "Stop and write notes" in the menu, or removes them.
     func setMeetingRecording(_ on: Bool) {
         meetingRecording = on
@@ -300,6 +373,8 @@ final class StatusBar: NSObject, NSMenuDelegate {
     /// the Settings page shows here too, and shows "Finish setup..." only
     /// while it is needed.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
+        updateLiveItems()
         setupItem.isHidden = !setupNeeded()
         lowerSeparator.isHidden = updateItem.isHidden && setupItem.isHidden
         let current = Preferences.writingStyle.rawValue

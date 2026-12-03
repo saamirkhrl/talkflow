@@ -4,6 +4,15 @@ import SwiftUI
 /// The Settings page's state. An ObservableObject rather than `@State`,
 /// which is a macro in this SDK and needs Xcode's macro plugins to build.
 final class SettingsModel: ObservableObject {
+    /// Settings > Connections and the Foundry card, each with its own state.
+    let connections = ConnectionsModel()
+    let azure = AzureFoundryModel()
+    @Published var doubleTapHandsFree = Preferences.doubleTapHandsFree {
+        didSet { Preferences.doubleTapHandsFree = doubleTapHandsFree }
+    }
+    @Published var menuClickShowsMenu = Preferences.menuClickShowsMenu {
+        didSet { Preferences.menuClickShowsMenu = menuClickShowsMenu }
+    }
     @Published var typeWhileSpeaking = Preferences.typeWhileSpeaking {
         didSet { Preferences.typeWhileSpeaking = typeWhileSpeaking }
     }
@@ -18,12 +27,14 @@ final class SettingsModel: ObservableObject {
     }
     let polishAvailable = Polish.isAvailable
     @Published var aiCorrections = Preferences.aiCorrections { didSet { Preferences.aiCorrections = aiCorrections } }
-    var correctionsAvailable: Bool { polishAvailable || (useClaude && hasAnthropicKey) }
+    var correctionsAvailable: Bool { polishAvailable || (useClaude && claudeReachable) }
+    /// Claude can be called: an Anthropic key, or a Claude deployment in Azure AI Foundry.
+    var claudeReachable: Bool { hasAnthropicKey || AzureFoundry.claude != nil }
     /// Whether AI corrections would run on Claude rather than on this Mac: only
     /// without Apple Intelligence, with Claude punctuation on (Dictation.correct
     /// picks `.claude` when `CorrectionModel.isAvailable` is false). The words
     /// then go to Anthropic in a second, billed request, so the switch says so.
-    var correctionsUseClaude: Bool { !polishAvailable && useClaude && hasAnthropicKey }
+    var correctionsUseClaude: Bool { !polishAvailable && useClaude && claudeReachable }
 
     @Published var writingStyle = Preferences.writingStyle {
         didSet { if Preferences.writingStyle != writingStyle { Preferences.writingStyle = writingStyle } }
@@ -149,7 +160,8 @@ final class SettingsModel: ObservableObject {
         let local = FinalPassEngine.modelIsComplete && accurateFinalPass ? "Whisper large-v3-turbo, on this Mac" : live
         let final = useOpenAI && hasOpenAIKey ? "OpenAI \(CloudTranscriber.model), your key" : local
         let punctuation: String
-        if useClaude && hasAnthropicKey { punctuation = "\(claudeModel.title), your key" }
+        if useClaude, let azure = AzureFoundry.claude { punctuation = "\(azure.deployment), Azure AI Foundry" }
+        else if useClaude && hasAnthropicKey { punctuation = "\(claudeModel.title), your key" }
         else if aiPolish && polishAvailable { punctuation = "Apple Intelligence, on this Mac" }
         else { punctuation = "Built-in rules only" }
         let corrections: String
@@ -269,6 +281,15 @@ struct SettingsPage: View {
             AppCard {
                 shortcutRow
                 RowDivider()
+                toggleRow("Double-tap for hands-free",
+                          help: "Tap \(model.hotkey.name) twice to keep dictating without holding it. Press it again to finish, or Esc to cancel.",
+                          isOn: $model.doubleTapHandsFree)
+                RowDivider()
+                toggleRow("Click the menu bar icon for the menu",
+                          help: model.menuClickShowsMenu ? "Start dictation, take meeting notes and open recent notes from the menu bar."
+                              : "A click opens the talkflow window; right-click shows the menu.",
+                          isOn: $model.menuClickShowsMenu)
+                RowDivider()
                 languageRow
                 RowDivider()
                 styleRow
@@ -306,26 +327,31 @@ struct SettingsPage: View {
                     openAIToggle
                     RowDivider()
                     anthropicToggle
-                    if model.useClaude && model.hasAnthropicKey {
+                    if model.useClaude && model.hasAnthropicKey && AzureFoundry.claude == nil {
                         RowDivider()
                         claudeModelRow
                     }
                 }
             }
         case .apiKeys:
-            AppCard {
-                keyCard(.anthropic)
-                RowDivider()
-                keyCard(.openAI)
+            VStack(alignment: .leading, spacing: 16) {
+                AppCard {
+                    keyCard(.anthropic)
+                    RowDivider()
+                    keyCard(.openAI)
+                }
+                AppCard { AzureFoundryCard(model: model.azure) }
             }
         case .notes:
             AppCard {
                 notesKeyRow
-                if let p = model.notesProvider {
+                if model.azure.connected == nil, let p = model.notesProvider {
                     RowDivider()
                     notesModelRow(p)
                 }
             }
+        case .connections:
+            ConnectionsSettings(model: model.connections)
         case .about:
             AppCard {
                 updatesRow
@@ -477,9 +503,9 @@ struct SettingsPage: View {
 
     private var anthropicToggle: some View {
         let onHelp = "Claude does this in place of AI punctuation. Billed to your account."
-        let help = model.hasAnthropicKey ? onHelp : "Add an Anthropic key in API keys to turn this on."
+        let help = model.claudeReachable ? onHelp : "Add an Anthropic key or a Claude deployment in API keys to turn this on."
         return toggleRow("Use my Anthropic key for punctuation", help: help, isOn: $model.useClaude)
-            .disabled(!model.hasAnthropicKey)
+            .disabled(!model.claudeReachable)
     }
 
     // MARK: - API keys
@@ -556,6 +582,8 @@ struct SettingsPage: View {
         case .openAI:
             return model.hasAnthropicKey ? "Used for transcription. Meeting notes use the Anthropic key."
                 : "Used for transcription and meeting notes."
+        case .azure:
+            return "Set up below."
         }
     }
 
@@ -575,13 +603,16 @@ struct SettingsPage: View {
 
     private var notesKeyRow: some View {
         row("Summaries and questions", lines: { note(notesHelp) }, control: {
-            if model.notesProvider == nil {
+            if model.notesProvider == nil && model.azure.connected == nil {
                 Button("Add key") { window.settingsGroup = .apiKeys }.buttonStyle(AppSecondaryButtonStyle())
             }
         })
     }
 
     private var notesHelp: String {
+        if let azure = model.azure.connected {
+            return "On, with \(azure.deployment) in your Azure AI Foundry resource \(azure.resourceName). Each summary and question sends the meeting's transcript there, billed to your Azure account. The audio never leaves this Mac."
+        }
         guard let p = model.notesProvider else {
             return "Add an Anthropic or OpenAI key to get summaries and answers."
         }

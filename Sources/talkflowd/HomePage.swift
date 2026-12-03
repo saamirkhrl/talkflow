@@ -51,6 +51,7 @@ struct HomePage: View {
             VStack(alignment: .leading, spacing: 28) {
                 if showsBanner { updateBanner }
                 header
+                HomeUpcoming(window: window)
                 totals
                 todayAndRecent
                 yearCard
