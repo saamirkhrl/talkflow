@@ -138,7 +138,7 @@ struct ConnectionsSettings: View {
 
     private var calendarRow: some View {
         SettingsRow(title: "Meeting reminders", lines: {
-            SettingsNote("A minute before a meeting in your calendar, offers to join the call and take notes. Reads the calendars in the Calendar app, including Google ones, on this Mac only.")
+            SettingsNote("A minute before a meeting in your calendar, offers to join the call and take notes. Reads the calendars in the Calendar app, including Google ones, on this Mac only. talkflow also sends a notification a minute before, so it shows in Notification Center and follows Focus. macOS asks once.")
             if model.calendarEnabled {
                 switch calendar.access {
                 case .granted:

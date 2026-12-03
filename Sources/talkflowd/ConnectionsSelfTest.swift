@@ -15,6 +15,7 @@ enum ConnectionsSelfTest {
         timing()
         azure()
         widget()
+        checkMeetingNotification()
         report(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
     }
@@ -117,6 +118,23 @@ enum ConnectionsSelfTest {
         let q = MeetingWidgetController.defaultOrigin(size: NSSize(width: 280, height: 40), screen: screen, visible: tallDock)
         check(q.y >= 152, "widget: above a tall Dock", "\(q)")
         check(MeetingWidgetView.clock(65) == "1:05" && MeetingWidgetView.clock(3725) == "1:02:05" && MeetingWidgetView.clock(-3) == "0:00", "widget: clock", "")
+    }
+
+    private static func checkMeetingNotification() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let zoomURL = URL(string: "https://us02web.zoom.us/j/81234567890")!
+        let link = MeetingLinks.Link(url: zoomURL, service: "Zoom")
+        let withLink = UpcomingMeeting(id: "a@1", title: "Design review", start: now.addingTimeInterval(60), end: now.addingTimeInterval(1860), link: link)
+        let c = MeetingNotifier.content(for: withLink, now: now)
+        check(c.title == withLink.displayTitle && c.body == "Starts in 1 min \u{B7} Zoom" && c.category == "meeting.join" && c.userInfo["url"] == zoomURL.absoluteString,
+              "notification: a call shows when and where, with Join", "\(c)")
+        check(c.userInfo["id"] == "a@1" && c.userInfo["title"] == "Design review", "notification: carries the id and title", "\(c.userInfo)")
+        let bare = UpcomingMeeting(id: "b@1", title: "Standup", start: now, end: now.addingTimeInterval(900), link: nil)
+        let n = MeetingNotifier.content(for: bare, now: now)
+        check(n.body == "Starting now" && n.category == "meeting.notes" && n.userInfo["url"] == nil, "notification: no link, notes only", "\(n)")
+        let blank = UpcomingMeeting(id: "c@1", title: "  ", start: now, end: now.addingTimeInterval(900), link: nil)
+        check(MeetingNotifier.content(for: blank, now: now).title == "Untitled meeting", "notification: blank title", "")
+        check(!MeetingNotifier.available, "notification: unavailable outside an app bundle", "")
     }
 
     private static func check(_ ok: Bool, _ name: String, _ detail: String) {
