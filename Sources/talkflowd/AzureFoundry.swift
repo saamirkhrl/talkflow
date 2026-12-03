@@ -102,12 +102,17 @@ enum AzureFoundry {
         if let config = claude, let key = APIKeys.key(for: .azure) {
             return (config.messagesURL, config.authHeaders(key), config.deployment)
         }
+        if let c = OpenRouter.current, OpenRouter.usableForClaude(c.model), let key = APIKeys.key(for: .openRouter) {
+            return (OpenRouter.messagesURL, OpenRouter.headers(key), c.model)
+        }
         guard let key = APIKeys.key(for: .anthropic) else { return nil }
         return (URL(string: "https://api.anthropic.com/v1/messages")!, ["x-api-key": key, "anthropic-version": "2023-06-01"], nil)
     }
 
-    /// Whether Claude can be called at all, by key or by Foundry.
-    static var claudeAvailable: Bool { claude != nil || APIKeys.hasKey(.anthropic) }
+    /// Whether Claude can be called at all, by key, by Foundry or by an OpenRouter Claude model.
+    static var claudeAvailable: Bool {
+        claude != nil || OpenRouter.current.map { OpenRouter.usableForClaude($0.model) } == true || APIKeys.hasKey(.anthropic)
+    }
 
     /// The closest built-in model for a deployment, which decides only the request options that differ by
     /// model (Haiku takes no effort setting). The deployment's own name is what is sent.

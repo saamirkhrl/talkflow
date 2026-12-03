@@ -14,6 +14,7 @@ enum ConnectionsSelfTest {
         links()
         timing()
         azure()
+        checkOpenRouter()
         widget()
         report(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
@@ -106,6 +107,29 @@ enum ConnectionsSelfTest {
         check(AzureFoundry.testMessage(status: 200, deployment: "d") == nil, "azure: 200 tests fine", "")
         check(AzureFoundry.testMessage(status: 401, deployment: "d")?.contains("rejected") == true, "azure: 401 says the key", "")
         check(AzureFoundry.testMessage(status: 404, deployment: "d")?.contains("\"d\"") == true, "azure: 404 names the deployment", "")
+    }
+
+    private static func checkOpenRouter() {
+        let model = OpenRouter.defaultModel
+        check(OpenRouter.config(model: nil, hasKey: false) == nil, "openrouter: no key, no config", "")
+        check(OpenRouter.config(model: "  ", hasKey: true)?.model == model, "openrouter: blank model means the default", OpenRouter.config(model: "  ", hasKey: true)?.model ?? "nil")
+        check(OpenRouter.config(model: " openai/gpt-x ", hasKey: true)?.model == "openai/gpt-x", "openrouter: model is trimmed", "")
+        check(OpenRouter.usableForClaude("anthropic/claude-haiku-5.5") && OpenRouter.usableForClaude("Anthropic/Claude-x")
+              && !OpenRouter.usableForClaude("openai/gpt-x"), "openrouter: only anthropic/ models serve Claude features", "")
+        check(OpenRouter.standIn(model: "anthropic/claude-haiku-5.5") == .claudeHaiku && OpenRouter.standIn(model: "anthropic/claude-opus-5.5") == .claudeOpus
+              && OpenRouter.standIn(model: "openai/gpt-x") == .claudeSonnet, "openrouter: stand-in models", "")
+        let access = NotesAccess.openRouter(OpenRouter.Config(model: "openai/gpt-x"))
+        check(access.modelID == "openai/gpt-x" && access.keyProvider == .openRouter && access.provider == .anthropic,
+              "openrouter: notes access uses the model and the OpenRouter key", "")
+        check(access.destination == "OpenRouter (openai/gpt-x)", "openrouter: named honestly", access.destination)
+        check(NotesAI.url(access) == OpenRouter.messagesURL, "openrouter: notes go to the Messages endpoint", NotesAI.url(access).absoluteString)
+        check(NotesAI.headers(access, "k")["authorization"] == "Bearer k", "openrouter: bearer auth", "")
+        check(OpenRouter.testMessage(status: 200, model: "m") == nil, "openrouter: 200 tests fine", "")
+        check(OpenRouter.testMessage(status: 401, model: "m") == "OpenRouter rejected this key. Create one at openrouter.ai/keys.", "openrouter: 401", "")
+        check(OpenRouter.testMessage(status: 402, model: "m") == "Your OpenRouter account is out of credits.", "openrouter: 402", "")
+        check(OpenRouter.testMessage(status: 404, model: "m") == "OpenRouter has no model \"m\". Copy the id from openrouter.ai/models.", "openrouter: 404", "")
+        check(OpenRouter.testMessage(status: 429, model: "m") == "OpenRouter says this model is busy. Try again in a minute.", "openrouter: 429", "")
+        check(OpenRouter.testMessage(status: 500, model: "m") == "OpenRouter answered with error 500.", "openrouter: 500", "")
     }
 
     private static func widget() {

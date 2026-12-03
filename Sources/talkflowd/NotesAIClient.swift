@@ -349,7 +349,7 @@ final class NotesAIClient {
               + "\(details) details, \(names) name(s) suggested, title \(hasTitle), "
               + "\(NotesAIClient.seconds(since: job.started)) s, \(job.access.modelID)")
         var summary = summary
-        if job.access.azure != nil {
+        if job.access.azure != nil || job.access.openRouter != nil {
             // The disclosure under the summary names where it really went.
             summary.provider = job.access.destination
             summary.model = job.access.modelID

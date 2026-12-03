@@ -192,6 +192,13 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "azureDeployment") }
     }
 
+    /// OpenRouter, used after Azure AI Foundry and before the direct keys when set up (see `OpenRouter`). The
+    /// model id; the key itself is in `APIKeys`, never here.
+    static var openRouterModel: String? {
+        get { defaults.string(forKey: "openRouterModel") }
+        set { defaults.set(newValue, forKey: "openRouterModel") }
+    }
+
     /// Watch the calendars in macOS Calendar and offer to take notes (and join the call) when a meeting is
     /// about to start (see `CalendarWatcher`). Off by default: turning it on is what asks for calendar access.
     static var calendarEnabled: Bool {
