@@ -58,9 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.meetingWidget.update(recording: on)
         }
         statusBar.onStopMeeting = { [weak self] in self?.notes.stop() }
+        // The window first, then the page: opening Notes while it is already
+        // showing goes back to the list (AppWindowModel.go), which would undo it.
         meetingWidget.openWindow = { [weak self] in
-            self?.notes.showSession()
             self?.dashboard.show(.notes)
+            self?.notes.showSession()
         }
         NotificationCenter.default.addObserver(forName: .meetingWidgetChanged, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -73,8 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         statusBar.onOpenNote = { [weak self] id in
             guard let self else { return }
-            if let id { self.notes.open(id) } else { self.notes.backToList() }
+            // Same order as the recording bar's: Notes first, then the note.
             self.dashboard.show(.notes)
+            if let id { self.notes.open(id) } else { self.notes.backToList() }
         }
         statusBar.handsFree = { [weak self] in self?.hotkey.handsFree ?? false }
         statusBar.onDictationClicked = { [weak self] in
