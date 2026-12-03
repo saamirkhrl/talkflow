@@ -148,6 +148,7 @@ Bug reports, ideas and pull requests are welcome.
 
 - **Bugs and ideas:** [open an issue](https://github.com/saamirkhrl/talkflow/issues). Include your OS version and steps to reproduce.
 - **Pull requests:** keep each one focused on a single change, and describe how you tested it.
+- **Docs:** typo fixes and clarifications in the README or `docs/` are welcome as small PRs.
 - **Security issues:** please don't file a public issue. See [SECURITY.md](SECURITY.md) for private reporting.
 
 ## License
