@@ -187,7 +187,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startUpdateChecks() {
         statusBar.onUpdateClicked = { [weak self] in self?.dashboard.show(.settings, anchor: .about) }
         UpdateNotice.shared.onOpen = { [weak self] in self?.dashboard.show(.settings, anchor: .about) }
-        UpdateNotice.shared.start()
         Updater.shared.onAvailabilityChange = { [weak self] version in self?.statusBar.setUpdate(version: version) }
         Updater.shared.startBackgroundChecks()
         // Release builds only: one empty POST, once per install (docs/telemetry.md).

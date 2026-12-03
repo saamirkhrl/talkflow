@@ -4,9 +4,8 @@ import UserNotifications
 /// A real macOS notification at the meeting reminder, in addition to the panel at the top right, so it
 /// shows in Notification Center and follows Focus. Join and Notes only are buttons on the notification.
 ///
-/// UpdateNotice also uses the notification center and sets itself as its delegate. Whichever sets it last
-/// receives the callbacks, so this delegate hands update notifications on to UpdateNotice and takes the
-/// delegate back each time it posts.
+/// This is the notification center's only delegate (setUp, at launch). UpdateNotice also posts through the
+/// center, so this hands notifications whose identifier starts with "talkflow-update-" on to it.
 final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = MeetingNotifier()
     private static let updatePrefix = "talkflow-update-"
@@ -48,7 +47,6 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
     func post(_ meeting: UpcomingMeeting, now: Date = Date()) {
         guard Self.available else { return }
         let center = UNUserNotificationCenter.current()
-        center.delegate = self
         let made = Self.content(for: meeting, now: now)
         let content = UNMutableNotificationContent()
         content.title = made.title
