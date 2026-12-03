@@ -92,6 +92,8 @@ final class CalendarWatcher: ObservableObject {
     /// repeatedly (launch, the Settings switch).
     func apply() {
         guard Preferences.calendarEnabled, !PreviewSandbox.active else { stop(); return }
+        // Only now that reminders are on: a user who never turns them on is never asked about notifications.
+        MeetingNotifier.shared.requestPermission()
         access = Self.currentAccess()
         switch access {
         case .granted: start()
@@ -204,12 +206,17 @@ final class MeetingPromptController {
                 if let url = meeting.link?.url { NSWorkspace.shared.open(url) }
                 if !(self?.notesRecording() ?? true) { self?.startNotes?(meeting.displayTitle) }
                 self?.close()
+                MeetingNotifier.shared.remove(meeting.id)
             },
             onNotes: { [weak self] in
                 self?.startNotes?(meeting.displayTitle)
                 self?.close()
+                MeetingNotifier.shared.remove(meeting.id)
             },
-            onDismiss: { [weak self] in self?.close() })
+            onDismiss: { [weak self] in
+                self?.close()
+                MeetingNotifier.shared.remove(meeting.id)
+            })
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: OverlayController.overlayStyle,

@@ -86,7 +86,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Opt-in: watches the calendar only once the user has turned it on.
         meetingPrompt.startNotes = { [weak self] title in self?.startMeeting(title: title) }
         meetingPrompt.notesRecording = { [weak self] in self?.notes.isRecording ?? false }
-        CalendarWatcher.shared.onDue = { [weak self] meeting in self?.meetingPrompt.show(meeting) }
+        MeetingNotifier.shared.setUp()
+        MeetingNotifier.shared.onJoin = { [weak self] title, url in
+            guard let self else { return }
+            if let url { NSWorkspace.shared.open(url) }
+            if !self.notes.isRecording { self.startMeeting(title: title) }
+            self.meetingPrompt.close()
+        }
+        MeetingNotifier.shared.onNotes = { [weak self] title in
+            guard let self else { return }
+            if !self.notes.isRecording { self.startMeeting(title: title) }
+            self.meetingPrompt.close()
+        }
+        MeetingNotifier.shared.onOpen = { [weak self] in self?.dashboard.show(.home) }
+        CalendarWatcher.shared.onDue = { [weak self] meeting in
+            self?.meetingPrompt.show(meeting)
+            MeetingNotifier.shared.post(meeting)
+        }
         CalendarWatcher.shared.apply()
         // Opt-in encrypted sync of the notes through a folder the user picked.
         notes.onNoteDeleted = { SyncService.shared.noteDeleted($0) }
@@ -171,7 +187,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startUpdateChecks() {
         statusBar.onUpdateClicked = { [weak self] in self?.dashboard.show(.settings, anchor: .about) }
         UpdateNotice.shared.onOpen = { [weak self] in self?.dashboard.show(.settings, anchor: .about) }
-        UpdateNotice.shared.start()
         Updater.shared.onAvailabilityChange = { [weak self] version in self?.statusBar.setUpdate(version: version) }
         Updater.shared.startBackgroundChecks()
         // Release builds only: one empty POST, once per install (docs/telemetry.md).

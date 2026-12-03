@@ -197,6 +197,10 @@ enum MCPSelfTest {
         check(errorCode(unknownTool) == -32602, "M27 an unknown tool is -32602, and there is no tool that writes",
               "\(errorCode(unknownTool) ?? 0)")
 
+        // MARK: Claude setup (pure parts only; no real config or CLI is touched)
+
+        claudeSetupChecks()
+
         // MARK: Cleanup
 
         try? fm.removeItem(at: root)
@@ -204,6 +208,39 @@ enum MCPSelfTest {
 
         report(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    // MARK: - Claude setup
+
+    private static func claudeSetupChecks() {
+        func merged(_ existing: String?, _ command: String = "/A/t") -> NSDictionary? {
+            guard let data = try? ClaudeSetup.mergedDesktopConfig(existing: existing.map { Data($0.utf8) }, command: command),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? NSDictionary else { return nil }
+            return object
+        }
+        func throwsUnreadable(_ existing: String) -> Bool {
+            do { _ = try ClaudeSetup.mergedDesktopConfig(existing: Data(existing.utf8), command: "/A/t"); return false }
+            catch { return true }
+        }
+        let talkflow: NSDictionary = ["command": "/A/t", "args": ["--mcp"]]
+        check(merged(nil) == ["mcpServers": ["talkflow": talkflow]] as NSDictionary, "C1 no file -> only talkflow")
+        check(merged("  \n") == ["mcpServers": ["talkflow": talkflow]] as NSDictionary, "C1b a blank file counts as no file")
+        let keep = merged("{\"mcpServers\":{\"other\":{\"command\":\"x\"}},\"theme\":\"dark\"}")
+        check(keep == ["mcpServers": ["other": ["command": "x"], "talkflow": talkflow], "theme": "dark"] as NSDictionary,
+              "C2 other servers and settings are kept", "\(String(describing: keep))")
+        let replaced = merged("{\"mcpServers\":{\"talkflow\":{\"command\":\"/old\",\"args\":[\"--mcp\"]}}}")
+        check(replaced == ["mcpServers": ["talkflow": talkflow]] as NSDictionary, "C3 an old talkflow entry is replaced",
+              "\(String(describing: replaced))")
+        check(throwsUnreadable("not json"), "C4 not JSON throws")
+        check(throwsUnreadable("[1,2]"), "C5 a top-level array throws")
+        check(throwsUnreadable("{\"mcpServers\":5}"), "C6 mcpServers that is not an object throws")
+        let out = try? ClaudeSetup.mergedDesktopConfig(existing: nil, command: "/A/t")
+        check(out.flatMap { String(data: $0, encoding: .utf8) }?.contains("\\/") == false, "C7 slashes are not escaped")
+        check(ClaudeSetup.desktopHasTalkflow(out, command: "/A/t"), "C8 has talkflow with the same command")
+        check(!ClaudeSetup.desktopHasTalkflow(out, command: "/B/t"), "C9 a different command is not set up")
+        check(!ClaudeSetup.desktopHasTalkflow(nil, command: "/A/t"), "C10 no file is not set up")
+        check(ClaudeSetup.claudeCodeArguments(command: "/A/t") == ["mcp", "add", "--scope", "user", "talkflow", "--", "/A/t", "--mcp"],
+              "C11 Claude Code arguments")
     }
 
     // MARK: - Helpers

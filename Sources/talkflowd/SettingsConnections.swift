@@ -90,6 +90,10 @@ final class ConnectionsModel: ObservableObject {
     @Published var syncError: String?
     @Published var showRecovery = false
     @Published var joining = false
+    /// Claude Desktop's settings file already has talkflow with this app's command.
+    @Published var desktopAdded = false
+    @Published var addingCode = false
+    @Published var claudeStatus: (ok: Bool, text: String)?
 
     /// The binary Claude starts: this app's own, wherever it is installed.
     var mcpCommand: String { Bundle.main.executablePath ?? "/Applications/talkflow.app/Contents/MacOS/talkflowd" }
@@ -103,6 +107,23 @@ final class ConnectionsModel: ObservableObject {
           "args": ["--mcp"]
         }
         """
+    }
+
+    func refreshDesktop() { desktopAdded = ClaudeSetup.desktopIsSetUp(command: mcpCommand) }
+
+    func addToDesktop() {
+        let result = ClaudeSetup.addToDesktop(command: mcpCommand)
+        claudeStatus = (result.ok, result.message)
+        refreshDesktop()
+    }
+
+    func addToCode() {
+        addingCode = true
+        claudeStatus = nil
+        ClaudeSetup.addToClaudeCode(command: mcpCommand) { [weak self] ok, message in
+            self?.addingCode = false
+            self?.claudeStatus = (ok, message)
+        }
     }
 
     func turnOnSync() {
@@ -138,7 +159,7 @@ struct ConnectionsSettings: View {
 
     private var calendarRow: some View {
         SettingsRow(title: "Meeting reminders", lines: {
-            SettingsNote("A minute before a meeting in your calendar, offers to join the call and take notes. Reads the calendars in the Calendar app, including Google ones, on this Mac only.")
+            SettingsNote("A minute before a meeting in your calendar, offers to join the call and take notes. Reads the calendars in the Calendar app, including Google ones, on this Mac only. talkflow also sends a notification a minute before, so it shows in Notification Center and follows Focus. macOS asks once.")
             if model.calendarEnabled {
                 switch calendar.access {
                 case .granted:
@@ -171,12 +192,28 @@ struct ConnectionsSettings: View {
             })
             if model.mcpEnabled {
                 VStack(alignment: .leading, spacing: 12) {
-                    CopyableCode(label: "Claude Code: run this once in Terminal", code: model.claudeCodeCommand)
-                    CopyableCode(label: "Claude Desktop: add this under \"mcpServers\" in claude_desktop_config.json", code: model.claudeDesktopConfig)
+                    HStack(spacing: 8) {
+                        Button(model.desktopAdded ? "Added to Claude Desktop" : "Add to Claude Desktop") { model.addToDesktop() }
+                            .buttonStyle(AppPrimaryButtonStyle())
+                            .disabled(model.desktopAdded)
+                        Button(model.addingCode ? "Adding..." : "Add to Claude Code") { model.addToCode() }
+                            .buttonStyle(AppSecondaryButtonStyle())
+                            .disabled(model.addingCode)
+                    }
+                    if let status = model.claudeStatus { SettingsNote(status.text, warn: !status.ok) }
+                    DisclosureGroup("Set up by hand") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            CopyableCode(label: "Claude Code: run this once in Terminal", code: model.claudeCodeCommand)
+                            CopyableCode(label: "Claude Desktop: add this under \"mcpServers\" in claude_desktop_config.json", code: model.claudeDesktopConfig)
+                        }
+                        .padding(.top, 8)
+                    }
+                    .font(AppFont.caption)
                     SettingsNote("Then ask Claude things like \"What did we decide in yesterday's standup?\"")
                 }
                 .padding(.horizontal, AppMetrics.rowH)
                 .padding(.bottom, AppMetrics.rowV)
+                .onAppear { model.refreshDesktop() }
             }
         }
     }
