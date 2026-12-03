@@ -111,7 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.onboardingController?.model.fnChanged(down: false)
         }
         hotkey.onHandsFreeChange = { [weak self] on in
-            guard on, let self else { return }
+            guard let self else { return }
+            // The hint lasts exactly as long as hands-free does.
+            guard on else { self.overlay.hideHint(); return }
             self.overlay.showHint("Hands-free. Press \(Preferences.hotkey.name) to finish, Esc to cancel.")
         }
         // Another key while the shortcut is held: an app shortcut, not a dictation.
