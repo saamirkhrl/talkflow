@@ -174,7 +174,8 @@ final class HotkeyMonitor {
 
     /// Two quick taps of the shortcut start a dictation that keeps going with
     /// the keys up. The next press of the shortcut finishes it, and Escape
-    /// cancels it. The first tap is an ordinary hold too short to keep
+    /// cancels it. A second press held past `tapMaximum` is a normal hold
+    /// after all, and ends on release. The first tap is an ordinary hold too short to keep
     /// (Dictation discards anything under 0.3 s), so a double tap costs nothing.
     private(set) var handsFree = false
     /// A press shorter than this is a tap.
@@ -323,8 +324,16 @@ final class HotkeyMonitor {
                 let started = pressedAt
                 pressedAt = nil
                 if lockingPress {
-                    // Let go after the second tap: hands-free carries on.
                     lockingPress = false
+                    // A second press held as long as a normal hold was one: an
+                    // accidental tap just before it must not leave the mic
+                    // running after the user lets go. It ends like any hold.
+                    if let started, now().timeIntervalSince(started) >= Self.tapMaximum {
+                        lastTapUp = nil
+                        endHandsFree()
+                        onStop?()
+                    }
+                    // Let go after a quick second tap: hands-free carries on.
                     return
                 }
                 if let started, now().timeIntervalSince(started) < Self.tapMaximum {
