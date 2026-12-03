@@ -414,7 +414,7 @@ enum NotesAskRun {
     static func perform(client: NotesAIClient, access: NotesAccess, transcript: Transcript, speakers: [NoteSpeaker],
                         mode: Mode, truth: [TruthQuestion] = [], timeout: Double = 600) -> Output {
         let started = Date()
-        var out = Output(mode: mode.name, provider: access.provider.name, model: access.model.rawValue, ok: false)
+        var out = Output(mode: mode.name, provider: access.azure == nil && access.openRouter == nil ? access.provider.name : access.destination, model: access.modelID, ok: false)
         var done = false
         var queue: [TruthQuestion] = mode == .summary ? [] : Array(truth.prefix(5))
         if case .ask(let q) = mode { queue = [TruthQuestion(id: "", question: q, answer: "", evidence: [])] }

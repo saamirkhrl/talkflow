@@ -76,6 +76,14 @@ enum Preferences {
         }
     }
 
+    /// Let Claude Desktop and Claude Code read the user's notes through talkflow's own binary (`talkflowd --mcp`,
+    /// see `MCPServer`). Off by default: sharing notes with another app is the user's choice to make, and every
+    /// tool is read-only. Read fresh by the MCP process on each request, so changing it needs no restart there.
+    static var mcpEnabled: Bool {
+        get { defaults.bool(forKey: "mcpEnabled") }
+        set { defaults.set(newValue, forKey: "mcpEnabled") }
+    }
+
     /// The user clicked "Not now" on the Notes downloads offer. A link under the Notes list brings it back.
     static var notesDownloadsDeclined: Bool {
         get { defaults.bool(forKey: "notesDownloadsDeclined") }
@@ -120,6 +128,23 @@ enum Preferences {
         d.removeObject(forKey: "notesUseKey")
     }
 
+    /// Sync meeting notes through a folder the user picks, end to end encrypted
+    /// (see `EncryptedSync`). Off by default: sync is opt-in, because it is the
+    /// one thing that takes a note off this Mac.
+    static var syncEnabled: Bool {
+        get { defaults.bool(forKey: "syncEnabled") }
+        set { defaults.set(newValue, forKey: "syncEnabled") }
+    }
+
+    /// The folder the user picked for sync (an iCloud Drive, Dropbox or Google
+    /// Drive folder, say), as a path. Nil until they pick one. Not part of the
+    /// settings backup: a path is this Mac's own, and the other Mac picks its
+    /// own folder (even for the same sync data).
+    static var syncFolderPath: String? {
+        get { defaults.string(forKey: "syncFolderPath") }
+        set { defaults.set(newValue, forKey: "syncFolderPath") }
+    }
+
     /// The model picked for meeting notes, one per provider, so switching key
     /// keeps each choice. Nil (or an unknown id) means the cheapest
     /// (NotesAIModel.defaultModel).
@@ -139,6 +164,60 @@ enum Preferences {
     static var notesConfirmedProvider: String? {
         get { defaults.string(forKey: "notesConfirmedProvider") }
         set { defaults.set(newValue, forKey: "notesConfirmedProvider") }
+    }
+
+    /// Two quick taps of the shortcut start a hands-free dictation that keeps
+    /// going with the keys up, until the shortcut is pressed again (see
+    /// `HotkeyMonitor.handsFree`). On by default.
+    static var doubleTapHandsFree: Bool {
+        get { defaults.object(forKey: "doubleTapHandsFree") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "doubleTapHandsFree") }
+    }
+
+    /// Microsoft Foundry (Azure AI Foundry), used in place of a raw Anthropic or OpenAI key when set up
+    /// (see `AzureFoundry`). The endpoint as the user pasted it, the deployment's kind ("claude" or
+    /// "openai") and its name. The key itself is in `APIKeys`, never here.
+    static var azureEndpoint: String? {
+        get { defaults.string(forKey: "azureEndpoint") }
+        set { defaults.set(newValue, forKey: "azureEndpoint") }
+    }
+
+    static var azureFamily: String? {
+        get { defaults.string(forKey: "azureFamily") }
+        set { defaults.set(newValue, forKey: "azureFamily") }
+    }
+
+    static var azureDeployment: String? {
+        get { defaults.string(forKey: "azureDeployment") }
+        set { defaults.set(newValue, forKey: "azureDeployment") }
+    }
+
+    /// OpenRouter, used after Azure AI Foundry and before the direct keys when set up (see `OpenRouter`). The
+    /// model id; the key itself is in `APIKeys`, never here.
+    static var openRouterModel: String? {
+        get { defaults.string(forKey: "openRouterModel") }
+        set { defaults.set(newValue, forKey: "openRouterModel") }
+    }
+
+    /// Watch the calendars in macOS Calendar and offer to take notes (and join the call) when a meeting is
+    /// about to start (see `CalendarWatcher`). Off by default: turning it on is what asks for calendar access.
+    static var calendarEnabled: Bool {
+        get { defaults.bool(forKey: "calendarEnabled") }
+        set { defaults.set(newValue, forKey: "calendarEnabled") }
+    }
+
+    /// Show the small recording bar at the bottom of the screen while a meeting records
+    /// (`MeetingWidgetController`). On by default.
+    static var meetingWidget: Bool {
+        get { defaults.object(forKey: "meetingWidget") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "meetingWidget") }
+    }
+
+    /// A click on the menu bar icon shows the menu (as most menu bar apps do). Off: a left click opens the
+    /// window and the menu is on right click, talkflow's behaviour before. On by default.
+    static var menuClickShowsMenu: Bool {
+        get { defaults.object(forKey: "menuClickShowsMenu") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "menuClickShowsMenu") }
     }
 
     /// The keys held to dictate, from the Settings page. Fn by default.
@@ -164,4 +243,6 @@ extension Notification.Name {
     static let liveModelChanged = Notification.Name("talkflowLiveModelChanged")
     /// Posted when the shortcut changes, so the key listener follows it.
     static let hotkeyChanged = Notification.Name("talkflowHotkeyChanged")
+    /// Posted when the recording bar is turned on or off in Settings.
+    static let meetingWidgetChanged = Notification.Name("talkflowMeetingWidgetChanged")
 }

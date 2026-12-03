@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var notes = NotesModel.live()
     private lazy var dashboard = DashboardController(notes: notes)
     private var statusBar: StatusBar!
+    /// The recording bar at the bottom of the screen during a meeting.
+    private lazy var meetingWidget = MeetingWidgetController(notes: notes)
+    /// The "meeting starting" popup (opt-in, Settings > Connections).
+    private let meetingPrompt = MeetingPromptController()
     private var dictation: Dictation!
     /// Made the first time setup is shown, and kept (with its engine
     /// download) after its window closes.
@@ -49,8 +53,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar.onStateChange = { state in if state == .idle { DockIcon.dictationEnded() } }
         statusBar.onSettingsClicked = { [weak self] in self?.dashboard.show(.settings) }
         // The menu bar shows a meeting being recorded and can stop it, window open or not.
-        notes.onRecordingChange = { [weak self] on in self?.statusBar.setMeetingRecording(on) }
+        notes.onRecordingChange = { [weak self] on in
+            self?.statusBar.setMeetingRecording(on)
+            self?.meetingWidget.update(recording: on)
+        }
         statusBar.onStopMeeting = { [weak self] in self?.notes.stop() }
+        // The window first, then the page: opening Notes while it is already
+        // showing goes back to the list (AppWindowModel.go), which would undo it.
+        meetingWidget.openWindow = { [weak self] in
+            self?.dashboard.show(.notes)
+            self?.notes.showSession()
+        }
+        NotificationCenter.default.addObserver(forName: .meetingWidgetChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.meetingWidget.update(recording: self.notes.isRecording)
+        }
+        statusBar.onStartMeeting = { [weak self] in self?.startMeeting(title: "") }
+        statusBar.meetingBlockedReason = { [weak self] in self?.notes.startBlockedReason }
+        statusBar.recentNotes = { [weak self] in
+            (self?.notes.notes ?? []).map { ($0.id, $0.title.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled meeting" : $0.title) }
+        }
+        statusBar.onOpenNote = { [weak self] id in
+            guard let self else { return }
+            // Same order as the recording bar's: Notes first, then the note.
+            self.dashboard.show(.notes)
+            if let id { self.notes.open(id) } else { self.notes.backToList() }
+        }
+        statusBar.handsFree = { [weak self] in self?.hotkey.handsFree ?? false }
+        statusBar.onDictationClicked = { [weak self] in
+            guard let self else { return }
+            if self.hotkey.handsFree { self.hotkey.finishHandsFree() }
+            else if self.hotkey.isRunning { self.hotkey.startHandsFree() }
+            else { self.onboarding.show() }
+        }
+        // Opt-in: watches the calendar only once the user has turned it on.
+        meetingPrompt.startNotes = { [weak self] title in self?.startMeeting(title: title) }
+        meetingPrompt.notesRecording = { [weak self] in self?.notes.isRecording ?? false }
+        MeetingNotifier.shared.setUp()
+        MeetingNotifier.shared.onJoin = { [weak self] title, url in
+            guard let self else { return }
+            if let url { NSWorkspace.shared.open(url) }
+            if !self.notes.isRecording { self.startMeeting(title: title) }
+            self.meetingPrompt.close()
+        }
+        MeetingNotifier.shared.onNotes = { [weak self] title in
+            guard let self else { return }
+            if !self.notes.isRecording { self.startMeeting(title: title) }
+            self.meetingPrompt.close()
+        }
+        MeetingNotifier.shared.onOpen = { [weak self] in self?.dashboard.show(.home) }
+        CalendarWatcher.shared.onDue = { [weak self] meeting in
+            self?.meetingPrompt.show(meeting)
+            MeetingNotifier.shared.post(meeting)
+        }
+        CalendarWatcher.shared.apply()
+        // Opt-in encrypted sync of the notes through a folder the user picked.
+        notes.onNoteDeleted = { SyncService.shared.noteDeleted($0) }
+        notes.onNoteReady = { _ in SyncService.shared.syncNow() }
+        SyncService.shared.onPulled = { [weak self] in self?.notes.refresh() }
+        SyncService.shared.apply()
         // Finds recordings an earlier run left unfinished; the Notes page offers to finish or delete them.
         notes.refresh()
         dashboard.setupNeeded = statusBar.setupNeeded
@@ -64,6 +125,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.onStop = { [weak self] in
             self?.dictation.finish()
             self?.onboardingController?.model.fnChanged(down: false)
+        }
+        hotkey.onHandsFreeChange = { [weak self] on in
+            guard let self else { return }
+            // The hint lasts exactly as long as hands-free does.
+            guard on else { self.overlay.hideHint(); return }
+            self.overlay.showHint("Hands-free. Press \(Preferences.hotkey.name) to finish, Esc to cancel.")
         }
         // Another key while the shortcut is held: an app shortcut, not a dictation.
         hotkey.onInterrupt = { [weak self] in
@@ -103,6 +170,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         print("talkflowd: ready. Hold \(Preferences.hotkey.name) to dictate.")
     }
 
+    /// From the menu bar or the meeting popup. When it cannot start (no permission for the Mac's sound yet,
+    /// notes still being written), the window opens on Notes, which says why and how to fix it.
+    private func startMeeting(title: String) {
+        notes.start(title: title)
+        if !notes.isRecording { dashboard.show(.notes) }
+    }
+
     /// A menu bar app has no menus of its own, and text fields only get
     /// Cmd+X/C/V/A and undo through a main menu's key equivalents. Never shown
     /// (the app is an accessory), so it only makes those shortcuts work in the
@@ -118,7 +192,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startUpdateChecks() {
         statusBar.onUpdateClicked = { [weak self] in self?.dashboard.show(.settings, anchor: .about) }
         UpdateNotice.shared.onOpen = { [weak self] in self?.dashboard.show(.settings, anchor: .about) }
-        UpdateNotice.shared.start()
         Updater.shared.onAvailabilityChange = { [weak self] version in self?.statusBar.setUpdate(version: version) }
         Updater.shared.startBackgroundChecks()
         // Release builds only: one empty POST, once per install (docs/telemetry.md).

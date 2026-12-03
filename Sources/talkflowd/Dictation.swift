@@ -218,6 +218,8 @@ final class Dictation {
         }
 
         statusBar.setState(.processing)
+        // The pill stays up until the text is in; a spinner shows it is working.
+        overlay.showFinishing()
         let lease = engineLease
         engineLease = nil
 
@@ -354,9 +356,13 @@ final class Dictation {
         // nothing left to visualise - but a long keystroke insert takes a
         // moment to finish landing. Stay in `.processing` until it is out, or
         // the menu bar says idle while the text is still arriving.
+        // Unless a new hold began while this one finished: the pill and the
+        // menu bar are that hold's now. Hiding the pill here left the new
+        // hold's caption floating on its own, still updating, with no pill.
+        guard !isRecording else { return }
         overlay.hide()
         LiveType.whenDrained {
-            DispatchQueue.main.async { self.statusBar.setState(.idle) }
+            DispatchQueue.main.async { if !self.isRecording { self.statusBar.setState(.idle) } }
         }
     }
 
@@ -435,7 +441,7 @@ final class Dictation {
 
     /// Whether this hold's punctuation pass goes to Claude.
     static var claudePolishes: Bool {
-        Preferences.useClaudePunctuation && APIKeys.hasKey(.anthropic)
+        Preferences.useClaudePunctuation && AzureFoundry.claudeAvailable
     }
 
     private func transcribeLocally(session: HoldSession, completion: @escaping (Transcriber.Result?) -> Void) {
@@ -683,7 +689,12 @@ final class Dictation {
         print("talkflowd: wrote via \(outcome.rawValue) into \(app) [-\(edit.deleting) +\(edit.inserting.count)]")
     }
 
+    /// Takes the pill down and the menu bar back to idle, unless a newer hold
+    /// is recording: a release pass that finds no speech can answer seconds
+    /// after the user started the next dictation (hands-free included), and
+    /// must not take that one's pill away.
     private func dismiss() {
+        guard !isRecording else { return }
         statusBar.setState(.idle)
         overlay.hide()
     }

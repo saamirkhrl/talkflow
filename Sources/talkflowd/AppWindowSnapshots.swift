@@ -101,6 +101,35 @@ extension DashboardController {
         model.settings.hasAnthropicKey = false
         model.settings.useClaude = false
         model.settings.keySuffix = [:]
+
+        // The opt-in connections switched on, and Azure AI Foundry being connected.
+        model.settings.connections.calendarEnabled = true
+        model.settings.connections.mcpEnabled = true
+        model.settingsGroup = .connections
+        shoot(39, "settings-connections-on", .settings, fullHeight: true)
+        model.settings.azure.endpoint = "https://contoso-ai.services.ai.azure.com"
+        model.settings.azure.deployment = "claude-sonnet-5-5"
+        model.settings.azure.editing = true
+        model.settingsGroup = .apiKeys
+        shoot(40, "settings-keys-azure", .settings, fullHeight: true)
+        model.settings.azure.editing = false
+
+        // Home with today's meetings (made up), then the calendar offer while reminders are off.
+        let now = Date()
+        func meeting(_ title: String, _ minutes: Double, _ link: String?) -> UpcomingMeeting {
+            UpcomingMeeting(id: title, title: title, start: now.addingTimeInterval(minutes * 60), end: now.addingTimeInterval((minutes + 30) * 60),
+                            link: link.flatMap { MeetingLinks.first(in: $0) })
+        }
+        CalendarWatcher.shared.showForSnapshot([
+            meeting("Design review", 4, "https://meet.google.com/abc-defg-hij"),
+            meeting("Weekly planning", 95, "https://us02web.zoom.us/j/81234567890"),
+            meeting("1:1 with Sam", 140, nil),
+        ])
+        shoot(41, "home-upnext", .home, fullHeight: true)
+        CalendarWatcher.shared.showForSnapshot([])
+        model.settings.connections.calendarEnabled = false
+        model.settings.connections.mcpEnabled = false
+        shoot(42, "home-calendar-offer", .home, fullHeight: true)
         model.settingsGroup = .general
 
         // Notes: every screen, from the made-up meetings NotesModel.preview() seeded. `stage` sets each state

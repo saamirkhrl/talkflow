@@ -30,7 +30,7 @@ enum AppSection: String, CaseIterable {
 /// The Settings pages, in the order of the row at the top of Settings. `DashboardController.show(_:anchor:)`
 /// and the Notes "Add a key" button open one.
 enum SettingsGroup: String, CaseIterable, Hashable {
-    case general, dictation, models, apiKeys, notes, about
+    case general, dictation, models, apiKeys, notes, connections, about
 
     var title: String {
         switch self {
@@ -39,6 +39,7 @@ enum SettingsGroup: String, CaseIterable, Hashable {
         case .models: return "Models"
         case .apiKeys: return "API keys"
         case .notes: return "Meeting notes"
+        case .connections: return "Connections"
         case .about: return "About"
         }
     }

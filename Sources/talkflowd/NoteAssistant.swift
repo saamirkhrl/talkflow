@@ -131,7 +131,7 @@ final class NoteAssistant: ObservableObject {
 
     func phase(for id: String) -> SummaryPhase { summaryPhases[id] ?? .idle }
 
-    func needsConfirmation(_ access: NotesAccess) -> Bool { confirmedProvider() != access.provider.rawValue }
+    func needsConfirmation(_ access: NotesAccess) -> Bool { confirmedProvider() != access.confirmationKey }
 
     func load(_ id: String?) {
         if id == openID {
@@ -292,9 +292,9 @@ final class NoteAssistant: ObservableObject {
 
     func confirmSend() {
         guard let a = access(), let p = pending else { return }
-        setConfirmedProvider(a.provider.rawValue)
+        setConfirmedProvider(a.confirmationKey)
         pending = nil
-        Self.log("sending transcripts to \(a.provider.name) confirmed")
+        Self.log("sending transcripts to \(a.destination) confirmed")
         switch p {
         case .summary(let id): start(id, a)
         case .ask(let q): if let id = openID { send(q, id, a) }

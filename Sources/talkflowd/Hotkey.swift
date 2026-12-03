@@ -169,6 +169,30 @@ final class HotkeyMonitor {
     var onStop: (() -> Void)?
     /// Another key went down while the shortcut was held.
     var onInterrupt: (() -> Void)?
+    /// Hands-free began (true) or ended (false). See `handsFree`.
+    var onHandsFreeChange: ((Bool) -> Void)?
+
+    /// Two quick taps of the shortcut start a dictation that keeps going with
+    /// the keys up. The next press of the shortcut finishes it, and Escape
+    /// cancels it. A second press held past `tapMaximum` is a normal hold
+    /// after all, and ends on release. The first tap is an ordinary hold too short to keep
+    /// (Dictation discards anything under 0.3 s), so a double tap costs nothing.
+    private(set) var handsFree = false
+    /// A press shorter than this is a tap.
+    static let tapMaximum: TimeInterval = 0.3
+    /// The second tap must go down within this long of the first one going up.
+    static let doubleTapWindow: TimeInterval = 0.4
+    /// Whether two taps start hands-free; read on every press so Settings
+    /// applies at once. Settable for the self-test.
+    var doubleTapEnabled: () -> Bool = { Preferences.doubleTapHandsFree }
+    /// The clock, swappable for the self-test.
+    var now: () -> Date = Date.init
+    private var pressedAt: Date?
+    private var lastTapUp: Date?
+    /// The press that started hands-free: its release must not end it.
+    private var lockingPress = false
+    /// The press that ended hands-free: its release must not start anything.
+    private var swallowRelease = false
 
     var spec: HotkeySpec {
         didSet {
@@ -288,18 +312,93 @@ final class HotkeyMonitor {
             return
         }
 
+        let satisfied = spec.groups.allSatisfy({ $0.contains(where: held.contains) })
+        if swallowRelease {
+            // The press that ended hands-free; nothing happens until it is let go.
+            if !satisfied { swallowRelease = false }
+            return
+        }
         if active {
-            if !spec.groups.allSatisfy({ $0.contains(where: held.contains) }) {
+            if !satisfied {
                 active = false
+                let started = pressedAt
+                pressedAt = nil
+                if lockingPress {
+                    lockingPress = false
+                    // A second press held as long as a normal hold was one: an
+                    // accidental tap just before it must not leave the mic
+                    // running after the user lets go. It ends like any hold.
+                    if let started, now().timeIntervalSince(started) >= Self.tapMaximum {
+                        lastTapUp = nil
+                        endHandsFree()
+                        onStop?()
+                    }
+                    // Let go after a quick second tap: hands-free carries on.
+                    return
+                }
+                if let started, now().timeIntervalSince(started) < Self.tapMaximum {
+                    lastTapUp = now()
+                } else {
+                    lastTapUp = nil
+                }
                 onStop?()
             } else if pressed && !spec.keys.contains(key) {
                 active = false
+                pressedAt = nil
+                lastTapUp = nil
+                if lockingPress {
+                    lockingPress = false
+                    endHandsFree()
+                }
                 onInterrupt?()
             }
         } else if pressed && spec.isSatisfied(by: held) {
+            if handsFree {
+                // The shortcut again: finish the hands-free dictation.
+                endHandsFree()
+                swallowRelease = true
+                lastTapUp = nil
+                onStop?()
+                return
+            }
+            let isSecondTap = lastTapUp.map { now().timeIntervalSince($0) <= Self.doubleTapWindow } ?? false
+            lastTapUp = nil
             active = true
-            onStart?()
+            pressedAt = now()
+            if isSecondTap && doubleTapEnabled() {
+                handsFree = true
+                lockingPress = true
+                onStart?()
+                onHandsFreeChange?(true)
+            } else {
+                onStart?()
+            }
         }
+    }
+
+    private func endHandsFree() {
+        guard handsFree else { return }
+        handsFree = false
+        onHandsFreeChange?(false)
+    }
+
+    /// Ends hands-free from outside (the menu bar's Stop item): the dictation
+    /// is finished as if the shortcut had been pressed.
+    func finishHandsFree() {
+        guard handsFree else { return }
+        lockingPress = false
+        active = false
+        pressedAt = nil
+        endHandsFree()
+        onStop?()
+    }
+
+    /// Starts a hands-free dictation without the shortcut (the menu bar item).
+    func startHandsFree() {
+        guard !handsFree, !active, onRecorded == nil else { return }
+        handsFree = true
+        onStart?()
+        onHandsFreeChange?(true)
     }
 
     /// The keys' real state, for when events were missed (the tap was
@@ -311,9 +410,16 @@ final class HotkeyMonitor {
             finishRecordingIfReleased()
             return
         }
+        if swallowRelease, !spec.groups.allSatisfy({ $0.contains(where: held.contains) }) { swallowRelease = false }
         if active, !spec.groups.allSatisfy({ $0.contains(where: held.contains) }) {
-            print("talkflowd: the shortcut was released while the tap was off, ending the hold")
             active = false
+            pressedAt = nil
+            if lockingPress {
+                // Hands-free keeps going: only the second tap's key-up was missed.
+                lockingPress = false
+                return
+            }
+            print("talkflowd: the shortcut was released while the tap was off, ending the hold")
             onStop?()
         }
     }
@@ -334,14 +440,32 @@ final class HotkeyMonitor {
             if keycode == Self.escapeKeycode { cancelRecording() }
             return
         }
+        if handsFree && !active {
+            // Typing elsewhere during hands-free is allowed; Escape cancels it.
+            guard keycode == Self.escapeKeycode, !isRepeat else { return }
+            endHandsFree()
+            lastTapUp = nil
+            onInterrupt?()
+            return
+        }
         guard active, !isRepeat else { return }
         active = false
+        pressedAt = nil
+        lastTapUp = nil
+        if lockingPress {
+            lockingPress = false
+            endHandsFree()
+        }
         onInterrupt?()
     }
 
     private func interruptIfActive() {
-        guard active else { return }
+        let wasHandsFree = handsFree
+        lockingPress = false
+        endHandsFree()
+        guard active || wasHandsFree else { return }
         active = false
+        pressedAt = nil
         onInterrupt?()
     }
 }

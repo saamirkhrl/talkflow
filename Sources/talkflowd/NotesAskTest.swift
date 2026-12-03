@@ -52,7 +52,12 @@ enum NotesAskTest {
         // key, and only ever with made-up transcripts. The model is
         // the cheapest of the provider (or --model); Settings' model choice is deliberately not used, so a test
         // never bills the dearer model the owner picked for real notes.
-        guard let access = NotesAccess.resolve(
+        // TALKFLOW_AZURE_ENDPOINT (+ _FAMILY, _DEPLOYMENT) routes the run through an Azure AI Foundry
+        // deployment with the saved Foundry key, the same way the app does once Foundry is connected.
+        let env = ProcessInfo.processInfo.environment
+        let foundry = AzureFoundry.config(endpoint: env["TALKFLOW_AZURE_ENDPOINT"], family: env["TALKFLOW_AZURE_FAMILY"] ?? "claude",
+                                          deployment: env["TALKFLOW_AZURE_DEPLOYMENT"], hasKey: APIKeys.hasKey(.azure))
+        guard let access = foundry.map(NotesAccess.azure) ?? NotesAccess.resolve(
             hasAnthropic: args.provider == .openAI ? { false } : { APIKeys.hasKey(.anthropic) },
             hasOpenAI: args.provider == .anthropic ? { false } : { APIKeys.hasKey(.openAI) },
             anthropicModel: args.model?.rawValue, openAIModel: args.model?.rawValue) else {

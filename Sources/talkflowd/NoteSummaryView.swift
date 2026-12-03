@@ -81,7 +81,8 @@ struct CitedText: View {
 
 /// The one-time "send this transcript?" card, for a summary or a question.
 struct NotesConfirmCard: View {
-    let provider: NotesProvider
+    /// Where the transcript goes (NotesAccess.destination).
+    let provider: String
     let onSend: () -> Void
     let onCancel: () -> Void
 
@@ -96,7 +97,7 @@ struct NotesConfirmCard: View {
                     .foregroundColor(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    Button("Send to \(provider.name)", action: onSend)
+                    Button("Send to \(provider)", action: onSend)
                         .buttonStyle(AppPrimaryButtonStyle())
                     Button("Not now", action: onCancel)
                         .buttonStyle(AppSecondaryButtonStyle())
@@ -145,7 +146,7 @@ struct NoteSummaryView: View {
                 .font(AppFont.body)
                 .foregroundColor(Palette.muted)
         } else if assistant.pending == .summary(meta.id) {
-            NotesConfirmCard(provider: access.provider, onSend: { assistant.confirmSend() },
+            NotesConfirmCard(provider: access.destination, onSend: { assistant.confirmSend() },
                              onCancel: { assistant.cancelPending() })
         } else if case .writing(let step, let total) = phase {
             HStack(spacing: 8) {
@@ -202,7 +203,7 @@ struct NoteSummaryView: View {
                 .foregroundColor(Palette.muted)
             Button("Write summary") { assistant.writeSummary(meta.id) }
                 .buttonStyle(AppPrimaryButtonStyle())
-            Text("Sends this transcript to \(access.provider.name) with your key. The audio never leaves this Mac.")
+            Text("Sends this transcript to \(access.destination) with your key. The audio never leaves this Mac.")
                 .font(AppFont.caption)
                 .foregroundColor(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)

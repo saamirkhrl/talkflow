@@ -287,5 +287,5 @@ enum NotesLogic {
 /// Whether a key is saved for meeting notes, and whose (NotesAccess.current).
 enum NotesKeys {
     static func inUse() -> Bool { NotesAccess.current() != nil }
-    static func provider() -> String? { NotesAccess.current()?.provider.name }
+    static func provider() -> String? { NotesAccess.current().map { $0.azure != nil ? "Azure AI Foundry" : ($0.openRouter != nil ? "OpenRouter" : $0.provider.name) } }
 }

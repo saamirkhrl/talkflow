@@ -89,10 +89,54 @@ enum NotesAIModel: String, CaseIterable, Equatable {
 struct NotesAccess: Equatable {
     let provider: NotesProvider
     let model: NotesAIModel
+    /// Set when the requests go to the user's Microsoft Foundry resource instead: `provider` is then the
+    /// shape of the API (Claude's Messages or OpenAI's Responses) and `model` only a stand-in for the
+    /// deployment's options (AzureFoundry.standIn).
+    let azure: AzureFoundry.Config?
+    /// Set when the requests go to OpenRouter instead (the Messages shape, so `provider` is Anthropic and
+    /// `model` only a stand-in for the model's options, OpenRouter.standIn).
+    let openRouter: OpenRouter.Config?
 
-    fileprivate init(provider: NotesProvider, model: NotesAIModel) {
+    fileprivate init(provider: NotesProvider, model: NotesAIModel, azure: AzureFoundry.Config? = nil,
+                     openRouter: OpenRouter.Config? = nil) {
         self.provider = provider
         self.model = model
+        self.azure = azure
+        self.openRouter = openRouter
+    }
+
+    /// OpenRouter, when it is set up: after Foundry, before the direct keys.
+    static func openRouter(_ c: OpenRouter.Config) -> NotesAccess {
+        NotesAccess(provider: .anthropic, model: OpenRouter.standIn(model: c.model), openRouter: c)
+    }
+
+    /// Foundry, when it is set up: the user chose it on purpose, so it comes before the direct keys.
+    static func azure(_ config: AzureFoundry.Config) -> NotesAccess {
+        NotesAccess(provider: config.family == .claude ? .anthropic : .openAI, model: AzureFoundry.standIn(for: config), azure: config)
+    }
+
+    /// The id sent as `model`: the deployment's name on Foundry.
+    var modelID: String { azure?.deployment ?? openRouter?.model ?? model.rawValue }
+
+    /// Which saved key the requests use.
+    var keyProvider: APIKeys.Provider {
+        if azure != nil { return .azure }
+        if openRouter != nil { return .openRouter }
+        return provider.keyProvider
+    }
+
+    /// Where the transcript is sent, in the words the confirmation and the disclosure use.
+    var destination: String {
+        if let azure { return "Azure AI Foundry (\(azure.resourceName))" }
+        if let openRouter { return "OpenRouter (\(openRouter.model))" }
+        return provider.name
+    }
+
+    /// What the one-time confirmation is remembered under: a Foundry resource is asked about on its own.
+    var confirmationKey: String {
+        if let azure { return "azure:\(azure.endpoint.host ?? "")" }
+        if let openRouter { return "openrouter:\(openRouter.model)" }
+        return provider.rawValue
     }
 
     /// Nil when there is no key. Anthropic when that key exists, otherwise OpenAI. A stored model id that is
@@ -111,7 +155,12 @@ struct NotesAccess: Equatable {
     /// The app's own settings and Keychain; tests pass `hasKey`. Reads no switch: the retired "notesUseKey"
     /// value is never read (Preferences.retireNotesSwitch).
     static func current(hasKey: (APIKeys.Provider) -> Bool = { APIKeys.hasKey($0) }) -> NotesAccess? {
-        resolve(hasAnthropic: { hasKey(.anthropic) }, hasOpenAI: { hasKey(.openAI) },
+        if let config = AzureFoundry.config(endpoint: Preferences.azureEndpoint, family: Preferences.azureFamily,
+                                            deployment: Preferences.azureDeployment, hasKey: hasKey(.azure)) {
+            return .azure(config)
+        }
+        if let c = OpenRouter.config(model: Preferences.openRouterModel, hasKey: hasKey(.openRouter)) { return .openRouter(c) }
+        return resolve(hasAnthropic: { hasKey(.anthropic) }, hasOpenAI: { hasKey(.openAI) },
                 anthropicModel: Preferences.notesAnthropicModel, openAIModel: Preferences.notesOpenAIModel)
     }
 }
@@ -349,7 +398,7 @@ enum NotesAI {
 
     /// The one line on an empty Ask tab.
     static func askFooter(_ access: NotesAccess) -> String {
-        "Each question sends this transcript to \(access.provider.name) with your key."
+        "Each question sends this transcript to \(access.destination) with your key."
     }
 
     /// Shown under the Ask footer for a long meeting. Same size estimate the client uses to send the transcript.
@@ -373,12 +422,12 @@ enum NotesAI {
         return result
     }
 
-    static func confirmTitle(_ provider: NotesProvider) -> String {
-        "Send this meeting's transcript to \(provider.name)?"
+    static func confirmTitle(_ destination: String) -> String {
+        "Send this meeting's transcript to \(destination)?"
     }
 
-    static func confirmBody(_ provider: NotesProvider) -> String {
-        "To write summaries and answer questions, talkflow sends the transcript (the words and the speakers' names) to \(provider.name) with your key, billed to your account. The audio never leaves this Mac. talkflow asks once, then does this for every meeting while your key is saved."
+    static func confirmBody(_ destination: String) -> String {
+        "To write summaries and answer questions, talkflow sends the transcript (the words and the speakers' names) to \(destination) with your key, billed to your account. The audio never leaves this Mac. talkflow asks once, then does this for every meeting while your key is saved."
     }
 
     // MARK: Transcript text and sizes
@@ -497,11 +546,11 @@ enum NotesAI {
             // No cache_control: the combine input is small and used once.
             let body = anthropicBody(access, system: [["type": "text", "text": combineRules]], messages: [user],
                                      maxTokens: summaryMaxOutput, schema: combineSchema, stream: false)
-            return makeRequest(url: anthropicURL, headers: anthropicHeaders(key), body: body, timeout: summaryTimeout)
+            return makeRequest(url: url(access), headers: headers(access, key), body: body, timeout: summaryTimeout)
         case .openAI:
             let input: [[String: Any]] = [["role": "developer", "content": combineRules], user]
             let body = openAIBody(access, input: input, maxTokens: summaryMaxOutput, schema: combineSchema, stream: false)
-            return makeRequest(url: openAIURL, headers: openAIHeaders(key), body: body, timeout: summaryTimeout)
+            return makeRequest(url: url(access), headers: headers(access, key), body: body, timeout: summaryTimeout)
         }
     }
 
@@ -519,6 +568,19 @@ enum NotesAI {
 
     // The builders never send temperature, top_p, top_k, tool_choice or an assistant prefill: the current
     // Anthropic API rejects them, and nothing here needs them.
+
+    /// The provider's own endpoint, or the user's Foundry resource.
+    static func url(_ access: NotesAccess) -> URL {
+        if let azure = access.azure { return access.provider == .anthropic ? azure.messagesURL : azure.responsesURL }
+        if access.openRouter != nil { return OpenRouter.messagesURL }
+        return access.provider == .anthropic ? anthropicURL : openAIURL
+    }
+
+    static func headers(_ access: NotesAccess, _ key: String) -> [String: String] {
+        if let azure = access.azure { return azure.authHeaders(key).merging(["content-type": "application/json"]) { a, _ in a } }
+        if access.openRouter != nil { return OpenRouter.headers(key) }
+        return access.provider == .anthropic ? anthropicHeaders(key) : openAIHeaders(key)
+    }
 
     private static func anthropicHeaders(_ key: String) -> [String: String] {
         ["x-api-key": key, "anthropic-version": anthropicVersion, "content-type": "application/json"]
@@ -542,7 +604,7 @@ enum NotesAI {
     private static func anthropicBody(_ access: NotesAccess, system: [[String: Any]], messages: [[String: Any]],
                                       maxTokens: Int, schema: [String: Any]?, stream: Bool) -> [String: Any] {
         var body: [String: Any] = [
-            "model": access.model.rawValue,
+            "model": access.modelID,
             "max_tokens": maxTokens,
             "system": system,
             "messages": messages,
@@ -564,7 +626,7 @@ enum NotesAI {
     private static func openAIBody(_ access: NotesAccess, input: [[String: Any]], maxTokens: Int,
                                    schema: [String: Any]?, stream: Bool) -> [String: Any] {
         var body: [String: Any] = [
-            "model": access.model.rawValue,
+            "model": access.modelID,
             "store": false,
             "max_output_tokens": maxTokens,
             "reasoning": ["effort": "low"],
@@ -591,12 +653,12 @@ enum NotesAI {
             ]
             let body = anthropicBody(access, system: system, messages: messages, maxTokens: maxTokens,
                                      schema: schema, stream: stream)
-            return makeRequest(url: anthropicURL, headers: anthropicHeaders(key), body: body, timeout: timeout)
+            return makeRequest(url: url(access), headers: headers(access, key), body: body, timeout: timeout)
         case .openAI:
             let input: [[String: Any]] = [["role": "developer", "content": context],
                                           ["role": "developer", "content": rules]] + messages
             let body = openAIBody(access, input: input, maxTokens: maxTokens, schema: schema, stream: stream)
-            return makeRequest(url: openAIURL, headers: openAIHeaders(key), body: body, timeout: timeout)
+            return makeRequest(url: url(access), headers: headers(access, key), body: body, timeout: timeout)
         }
     }
 

@@ -100,7 +100,15 @@ final class OverlayController {
         buildPanel()
     }
 
+    /// Whether showCaption already rebuilt the panels this dictation for a
+    /// pill that was up but not on the active Space. Reset by show().
+    private var captionRebuiltOffSpace = false
+
     func show() {
+        // A new dictation: the last one's spinner (if it was still finishing)
+        // gives way to the bars.
+        clearFinishing()
+        captionRebuiltOffSpace = false
         let fresh = Self.needsFreshPanel(exists: panel != nil, visible: panel?.isVisible == true,
                                          onActiveSpace: panel?.isOnActiveSpace == true)
         if fresh {
@@ -119,6 +127,7 @@ final class OverlayController {
         rebuildPanels()
         placePill()
         panel?.orderFrontRegardless()
+        if finishing { applyFinishing() }
         scheduleShowReport(reason: reason, rebuilt: true)
     }
 
@@ -323,8 +332,85 @@ final class OverlayController {
     func hide() {
         panel?.orderOut(nil)
         captionPanel?.orderOut(nil)
+        // A hands-free hint is about this pill and goes with it; an error stays.
+        closeHint()
+        clearFinishing()
         levelHistory = Array(repeating: 0, count: barCount)
         renderBars()
+    }
+
+    // MARK: - Finishing
+
+    private var spinnerLayer: CAShapeLayer?
+    /// Between release and the text landing. Kept so a pill rebuilt in that
+    /// time (a Space change, new displays) keeps the spinner.
+    private var finishing = false
+    private let spinnerSize: CGFloat = 14
+
+    /// After the user lets go, while the last pass and the punctuation step
+    /// run: the level bars give way to a small spinning ring, so the pill does
+    /// not look frozen. Never brings a hidden pill back (a discarded tap has
+    /// already taken it down). The next `show()` or `hide()` ends it.
+    func showFinishing() {
+        guard panel?.isVisible == true else { return }
+        finishing = true
+        applyFinishing()
+    }
+
+    private func applyFinishing() {
+        guard let layer = panel?.contentView?.layer else { return }
+        spinnerLayer?.removeFromSuperlayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        barLayers.forEach { $0.isHidden = true }
+        let ring = CAShapeLayer()
+        ring.bounds = CGRect(x: 0, y: 0, width: spinnerSize, height: spinnerSize)
+        ring.position = CGPoint(x: width / 2, y: height / 2)
+        let lineWidth: CGFloat = 2
+        let radius = (spinnerSize - lineWidth) / 2
+        let path = CGMutablePath()
+        // Three quarters of a circle; the gap is what shows it turning.
+        path.addArc(center: CGPoint(x: spinnerSize / 2, y: spinnerSize / 2), radius: radius,
+                    startAngle: 0, endAngle: .pi * 1.5, clockwise: false)
+        ring.path = path
+        ring.fillColor = nil
+        ring.strokeColor = NSColor.white.cgColor
+        ring.lineWidth = lineWidth
+        ring.lineCap = .round
+        layer.addSublayer(ring)
+        CATransaction.commit()
+
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            // Reduce motion: no turning, only a gentle fade in and out.
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1.0
+            pulse.toValue = 0.4
+            pulse.duration = 0.8
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            ring.add(pulse, forKey: "pulse")
+        } else {
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0
+            // Negative is clockwise in AppKit's unflipped layers.
+            spin.toValue = -2 * Double.pi
+            spin.duration = 0.8
+            spin.repeatCount = .infinity
+            ring.add(spin, forKey: "spin")
+        }
+        spinnerLayer = ring
+    }
+
+    /// Back to the level bars.
+    private func clearFinishing() {
+        finishing = false
+        guard spinnerLayer != nil || barLayers.contains(where: \.isHidden) else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spinnerLayer?.removeFromSuperlayer()
+        spinnerLayer = nil
+        barLayers.forEach { $0.isHidden = false }
+        CATransaction.commit()
     }
 
     // MARK: - Caption
@@ -345,6 +431,21 @@ final class OverlayController {
     func showCaption(settled: String, pending: String) {
         let full = settled + pending
         guard !full.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        // The caption only ever shows with the pill under it. Captions come
+        // only while a dictation records, so a pill that is not up on the
+        // active Space at this point was lost (taken down by an older hold's
+        // late finish, or left behind on a Space it never joined): both are
+        // rebuilt here, together, rather than a caption floating on its own.
+        // A pill taken down is always put back. One that is up but reports
+        // another Space is rebuilt once per dictation: with the screen locked
+        // or the login window up, even a fresh panel may never report the
+        // active Space, and rebuilding on every caption would churn.
+        if panel?.isVisible != true {
+            reshow(reason: "caption")
+        } else if panel?.isOnActiveSpace != true && !captionRebuiltOffSpace {
+            captionRebuiltOffSpace = true
+            reshow(reason: "caption")
+        }
         if captionPanel == nil { buildCaptionPanel() }
         guard let captionPanel, let captionLabel, let screen = screen ?? NSScreen.main else { return }
 
@@ -412,14 +513,45 @@ final class OverlayController {
     private var noticePanel: NSPanel?
     private var noticeLabel: NSTextField?
     private var noticeHide: DispatchWorkItem?
+    /// Whether the notice on screen is a hint (true) or an error (false). A
+    /// hint goes with the pill; an error outlives it.
+    private var noticeIsHint = false
 
     /// A short error above the pill (a rejected API key, a cloud service that
     /// did not answer). It outlives `hide()`: the pill goes the moment the
     /// text is in, and the user still has to be able to read why it came out
     /// the way it did. Clears itself after a few seconds.
     func showError(_ message: String) {
+        showNotice(message, isError: true)
+    }
+
+    /// A neutral line above the pill, such as how to finish a hands-free dictation. Same place as
+    /// `showError`, without the red, and unlike an error it closes with the pill (`hide()`, `hideHint()`).
+    func showHint(_ message: String) {
+        showNotice(message, isError: false)
+    }
+
+    /// Closes the notice now if it is a hint (hands-free ended); an error stays
+    /// for its few seconds. On the main queue after any `showHint` already
+    /// queued, so a hint is never put up after the call meant to close it.
+    func hideHint() {
+        DispatchQueue.main.async { [self] in closeHint() }
+    }
+
+    private func closeHint() {
+        guard noticeIsHint else { return }
+        noticeHide?.cancel()
+        noticeHide = nil
+        noticePanel?.orderOut(nil)
+        noticeIsHint = false
+    }
+
+    private func showNotice(_ message: String, isError: Bool) {
         DispatchQueue.main.async { [self] in
-            print("talkflowd: pill error: \(message)")
+            if isError { print("talkflowd: pill error: \(message)") }
+            // A hint belongs to the pill: when the pill went before this block
+            // ran (hands-free cancelled at once), it is not put up on its own.
+            if !isError, panel?.isVisible != true { return }
             // Same reason as the pill: a notice not on screen is built fresh.
             if let old = noticePanel, !old.isVisible || !old.isOnActiveSpace {
                 Self.retire(old)
@@ -433,19 +565,29 @@ final class OverlayController {
                 .foregroundColor: NSColor.white
             ])
             noticeLabel.attributedStringValue = text
+            // Measured with the label's own cell, which adds its insets to the
+            // text: sized from the bare text, the field was a few points too
+            // narrow and wrapped the last words onto a line it then cut off.
+            // Up to 480 pt wide, so a long error still wraps, onto lines that
+            // the height below makes room for.
             let maxText: CGFloat = 480
-            let fitted = text.boundingRect(with: NSSize(width: maxText, height: 200),
-                                           options: [.usesLineFragmentOrigin, .usesFontLeading]).size
+            let measured = noticeLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: maxText, height: 400))
+                ?? text.boundingRect(with: NSSize(width: maxText, height: 400),
+                                     options: [.usesLineFragmentOrigin, .usesFontLeading]).size
+            let fitted = NSSize(width: ceil(min(maxText, measured.width)), height: ceil(measured.height))
             let dot: CGFloat = 8, gap: CGFloat = 8, padding: CGFloat = 14
-            let width = ceil(fitted.width) + dot + gap + 2 * padding + 2
-            let height = max(32, ceil(fitted.height) + 16)
+            let width = fitted.width + dot + gap + 2 * padding
+            let height = max(32, fitted.height + 16)
             // Above the pill, and above the caption when one is showing.
             let pillTop = screen.frame.minY + bottomOffset + self.height
             let captionTop = captionPanel?.isVisible == true ? (captionPanel?.frame.maxY ?? pillTop) : pillTop
             noticePanel.setFrame(NSRect(x: (screen.frame.midX - width / 2).rounded(), y: captionTop + 10, width: width, height: height), display: true)
             noticePanel.contentView?.subviews.first?.frame = NSRect(x: padding, y: (height - dot) / 2, width: dot, height: dot)
-            noticeLabel.frame = NSRect(x: padding + dot + gap, y: (height - ceil(fitted.height)) / 2 - 1,
-                                       width: ceil(fitted.width) + 2, height: ceil(fitted.height))
+            noticePanel.contentView?.subviews.first?.layer?.backgroundColor = (isError ? NSColor.systemRed : NSColor.white.withAlphaComponent(0.7)).cgColor
+            noticePanel.contentView?.layer?.borderColor = (isError ? NSColor.systemRed.withAlphaComponent(0.6) : NSColor.white.withAlphaComponent(0.15)).cgColor
+            noticeLabel.frame = NSRect(x: padding + dot + gap, y: ((height - fitted.height) / 2).rounded(),
+                                       width: fitted.width, height: fitted.height)
+            noticeIsHint = !isError
             noticePanel.orderFrontRegardless()
 
             noticeHide?.cancel()
@@ -486,6 +628,7 @@ final class OverlayController {
         let label = NSTextField(labelWithString: "")
         label.maximumNumberOfLines = 0
         label.lineBreakMode = .byWordWrapping
+        label.cell?.wraps = true
         label.isSelectable = false
         container.addSubview(label)
 

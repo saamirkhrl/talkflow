@@ -8,6 +8,10 @@ import UserNotifications
 /// icon's right-click menu is the only sign. Clicking the notification opens the
 /// talkflow window, where the Update button is; nothing is installed without
 /// that click.
+///
+/// MeetingNotifier is the notification center's only delegate (set at launch) and hands notifications whose
+/// identifier starts with "talkflow-update-" to the delegate methods below. This class registers no
+/// notification categories, so MeetingNotifier's two are the whole set.
 final class UpdateNotice: NSObject, UNUserNotificationCenterDelegate {
     static let shared = UpdateNotice()
     private static let notifiedKey = "updateNotifiedVersion"
@@ -24,18 +28,11 @@ final class UpdateNotice: NSObject, UNUserNotificationCenterDelegate {
         return .current()
     }
 
-    /// At launch, so a click on a notification posted by an earlier run
-    /// still opens the talkflow window. Asks for nothing.
-    func start() {
-        center?.delegate = self
-    }
-
     /// Main thread. Remembers the version first, so it is announced once
     /// whatever the user answers.
     func announce(version: String) {
         guard let center, UserDefaults.standard.string(forKey: Self.notifiedKey) != version else { return }
         UserDefaults.standard.set(version, forKey: Self.notifiedKey)
-        center.delegate = self
         center.requestAuthorization(options: [.alert]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()

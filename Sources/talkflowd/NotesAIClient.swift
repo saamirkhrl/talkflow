@@ -236,7 +236,7 @@ final class NotesAIClient {
         }
 
         // No key, or a key that is gone: no request is built, so nothing is sent.
-        guard let key = keyFor(access.provider.keyProvider), !key.isEmpty else {
+        guard let key = keyFor(access.keyProvider), !key.isEmpty else {
             failEarly(.noKey)
             return NotesCancel { early.cancel() }
         }
@@ -347,7 +347,13 @@ final class NotesAIClient {
         print("talkflowd: notes: summary written: \(summary.parts) part(s), \(summary.actionItems.count) action items, "
               + "\(summary.decisions.count) decisions, \(summary.openQuestions.count) open questions, "
               + "\(details) details, \(names) name(s) suggested, title \(hasTitle), "
-              + "\(NotesAIClient.seconds(since: job.started)) s, \(job.access.model.rawValue)")
+              + "\(NotesAIClient.seconds(since: job.started)) s, \(job.access.modelID)")
+        var summary = summary
+        if job.access.azure != nil || job.access.openRouter != nil {
+            // The disclosure under the summary names where it really went.
+            summary.provider = job.access.destination
+            summary.model = job.access.modelID
+        }
         job.completion(.success(summary))
     }
 
@@ -449,7 +455,7 @@ final class NotesAIClient {
             }
         }
 
-        guard let key = keyFor(access.provider.keyProvider), !key.isEmpty else {
+        guard let key = keyFor(access.keyProvider), !key.isEmpty else {
             failEarly(.noKey)
             return NotesCancel { early.cancel() }
         }
@@ -540,7 +546,7 @@ final class NotesAIClient {
         job.finished = true
         let parsed = NotesAI.parseAnswer(answer, turns: job.turns)
         let entry = NoteQuestions.Entry(question: job.question, answer: answer, citations: parsed.times, asked: now(),
-                                        provider: job.access.provider.name, model: job.access.model.rawValue)
+                                        provider: job.access.destination, model: job.access.modelID)
         print("talkflowd: notes: question answered: \(parsed.times.count) citation(s), \(answer.count) characters, "
               + "\(NotesAIClient.seconds(since: job.started)) s, \(job.access.model.rawValue)")
         job.completion(.success(entry))
