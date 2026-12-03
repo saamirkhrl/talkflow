@@ -34,7 +34,43 @@ enum DockIcon {
     private static func apply() {
         guard !isDictating() else { return }
         let wanted: NSApplication.ActivationPolicy = reasons.isEmpty ? .accessory : .regular
-        if NSApp.activationPolicy() != wanted { NSApp.setActivationPolicy(wanted) }
+        if NSApp.activationPolicy() != wanted {
+            NSApp.setActivationPolicy(wanted)
+            // A Dock icon that comes back mid-meeting gets its dot again.
+            if wanted == .regular { updateTile() }
+        }
+    }
+
+    /// Whether a meeting is recording: the Dock icon then carries a red dot at
+    /// its top right, like the menu bar icon's. Set by AppDelegate.
+    static func setMeetingRecording(_ on: Bool) {
+        meetingRecording = on
+        updateTile()
+    }
+
+    private static var meetingRecording = false
+
+    private static func updateTile() {
+        let tile = NSApp.dockTile
+        tile.contentView = meetingRecording ? MeetingDockTileView(frame: NSRect(origin: .zero, size: tile.size)) : nil
+        tile.display()
+    }
+}
+
+/// The app icon with a red dot at the top right, drawn into the Dock tile while
+/// a meeting records. A thin ring in the window background colour keeps the dot
+/// apart from the dark icon behind it.
+private final class MeetingDockTileView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSApp.applicationIconImage?.draw(in: bounds)
+        let d = bounds.width * 0.20
+        let center = CGPoint(x: bounds.width * 0.86, y: bounds.height * 0.86)
+        let ring = d * 0.14
+        NSColor.windowBackgroundColor.setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - d / 2 - ring, y: center.y - d / 2 - ring,
+                                    width: d + 2 * ring, height: d + 2 * ring)).fill()
+        NSColor.systemRed.setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - d / 2, y: center.y - d / 2, width: d, height: d)).fill()
     }
 }
 
