@@ -893,7 +893,10 @@ enum SelfCorrection {
     }
 
     private static let hedges: [[String]] = [
-        ["you", "know"], ["i", "guess"], ["kind", "of"], ["sort", "of"], ["basically"], ["literally"]
+        ["you", "know"], ["i", "guess"], ["kind", "of"], ["sort", "of"], ["basically"], ["literally"],
+        // Only ever as an aside, by the same comma rule: "It was, like, huge" and "Like, I think so" lose it;
+        // "She likes Prameen", "I would like a coffee" and "I was like, no way" (no comma before it) keep it.
+        ["like"]
     ]
     /// Only these may go at the end of a sentence. "It was good, kind of." is
     /// a real qualification.
