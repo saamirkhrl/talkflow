@@ -256,6 +256,16 @@ enum StreamSelfTest {
         )
         check(joined == "So post about your work wins, post about your losses",
               "a segment cut neither breaks the line nor capitalises the next word", joined.debugDescription)
+
+        // Filler "like" through the whole chain: the "um" goes first, then the comma-set "like".
+        for (input, expected) in [
+            ("Um, like, we need more time.", "We need more time."),
+            ("it was, like, really good, and she likes Prameen", "It was really good, and she likes Prameen"),
+            ("I would like a coffee.", "I would like a coffee."),
+        ] {
+            let out = Dictation.render(input, leadingSpace: "", structure: true)
+            check(out == expected, "filler like end to end: \(input)", out.debugDescription)
+        }
     }
 
     /// The flat email in Gmail: the greeting/sign-off break was only decided at
@@ -592,6 +602,16 @@ enum StreamSelfTest {
             ("Basically, we need more users.", "We need more users."),
             ("It was, you know, kind of weird.", "It was kind of weird."),
             ("That's the plan, I guess.", "That's the plan."),
+            // "like" as filler goes only where commas set it off; the verb and the quote stay.
+            ("It was, like, really good.", "It was really good."),
+            ("Like, I think we should go.", "I think we should go."),
+            ("So, like, the demo is ready.", "So the demo is ready."),
+            ("She likes Prameen.", "She likes Prameen."),
+            ("I like it.", "I like it."),
+            ("I was like, no way.", "I was like, no way."),
+            ("It looks like rain.", "It looks like rain."),
+            ("It tastes like chicken, like.", "It tastes like chicken, like."),
+            ("Things like apples, like pears, are fine.", "Things like apples, like pears, are fine."),
             // negatives: must come back untouched
             ("No, I don't think so.", "No, I don't think so."),
             // An answer, not a correction: a lone "no" is never a marker.
