@@ -109,6 +109,13 @@ enum ClaudeSetup {
             process.standardOutput = pipe
             process.standardError = pipe
             process.standardInput = FileHandle.nullDevice
+            // An app opened from Finder gets launchd's bare PATH, with no node on it, and an npm-installed
+            // `claude` is a `#!/usr/bin/env node` script: put the usual Homebrew and npm folders first.
+            var environment = ProcessInfo.processInfo.environment
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let extra = ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin", cli.deletingLastPathComponent().path]
+            environment["PATH"] = (extra + [environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
+            process.environment = environment
             let done = DispatchSemaphore(value: 0)
             process.terminationHandler = { _ in done.signal() }
             let result: (Bool, String)

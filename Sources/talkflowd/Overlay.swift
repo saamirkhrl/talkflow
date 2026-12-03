@@ -100,10 +100,15 @@ final class OverlayController {
         buildPanel()
     }
 
+    /// Whether showCaption already rebuilt the panels this dictation for a
+    /// pill that was up but not on the active Space. Reset by show().
+    private var captionRebuiltOffSpace = false
+
     func show() {
         // A new dictation: the last one's spinner (if it was still finishing)
         // gives way to the bars.
         clearFinishing()
+        captionRebuiltOffSpace = false
         let fresh = Self.needsFreshPanel(exists: panel != nil, visible: panel?.isVisible == true,
                                          onActiveSpace: panel?.isOnActiveSpace == true)
         if fresh {
@@ -431,7 +436,14 @@ final class OverlayController {
         // active Space at this point was lost (taken down by an older hold's
         // late finish, or left behind on a Space it never joined): both are
         // rebuilt here, together, rather than a caption floating on its own.
-        if panel?.isVisible != true || panel?.isOnActiveSpace != true {
+        // A pill taken down is always put back. One that is up but reports
+        // another Space is rebuilt once per dictation: with the screen locked
+        // or the login window up, even a fresh panel may never report the
+        // active Space, and rebuilding on every caption would churn.
+        if panel?.isVisible != true {
+            reshow(reason: "caption")
+        } else if panel?.isOnActiveSpace != true && !captionRebuiltOffSpace {
+            captionRebuiltOffSpace = true
             reshow(reason: "caption")
         }
         if captionPanel == nil { buildCaptionPanel() }
