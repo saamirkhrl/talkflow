@@ -294,7 +294,7 @@ final class NoteAssistant: ObservableObject {
         guard let a = access(), let p = pending else { return }
         setConfirmedProvider(a.confirmationKey)
         pending = nil
-        Self.log("sending transcripts to \(a.azure == nil ? a.provider.name : "Azure AI Foundry") confirmed")
+        Self.log("sending transcripts to \(a.destination) confirmed")
         switch p {
         case .summary(let id): start(id, a)
         case .ask(let q): if let id = openID { send(q, id, a) }
