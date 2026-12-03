@@ -126,7 +126,7 @@ export const FAQ: [question: string, answer: string][] = [
   ],
   [
     "What do I need to run it?",
-    "A Mac with macOS 13 or later (built and tested on Apple silicon). The speech model needs about 190 MB of disk space (another 190 MB if you dictate in German), plus about 575 MB for the optional, more accurate final-pass model. Meeting notes need macOS 14.2 or later. An older version, 0.1.13, still runs on Windows 10 (version 1809) and 11, but it is no longer updated; it's under Legacy on the download page.",
+    "A Mac with macOS 13 or later (built and tested on Apple silicon). The speech model needs about 190 MB of disk space (another 190 MB if you dictate in German), plus about 574 MB for the optional, more accurate final-pass model. Meeting notes need macOS 14.2 or later. An older version, 0.1.13, still runs on Windows 10 (version 1809) and 11, but it is no longer updated; it's under Legacy on the download page.",
   ],
 ];
 

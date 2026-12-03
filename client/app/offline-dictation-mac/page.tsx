@@ -46,7 +46,7 @@ export default function OfflineDictationMacPage() {
       </p>
       <p>
         Setup downloads the speech model once (small.en for English, or the multilingual small model for German; about 190 MB each). A larger, more
-        accurate model for the final text (large-v3-turbo, about 575 MB) is optional: turn on
+        accurate model for the final text (large-v3-turbo, about 574 MB) is optional: turn on
         Accurate final pass in Settings and it downloads in the background. Either way, nothing
         more needs to be downloaded to dictate. The full pipeline is described in{" "}
         <Link href="/how-it-works">how talkflow works</Link>.

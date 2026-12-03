@@ -62,7 +62,7 @@ export default function HowItWorksPage() {
           <strong>large-v3-turbo</strong> is optional and used only for the final pass, after you let
           go, because that is the only transcript that reaches your document. It is off by default:
           it uses about 800 MB more memory for a small gain in accuracy, so it is an opt-in
-          (Accurate final pass in Settings). Turned on, it downloads about 575 MB in the background.
+          (Accurate final pass in Settings). Turned on, it downloads about 574 MB in the background.
           It is then loaded only while you dictate and unloaded right after.
         </li>
       </ul>
