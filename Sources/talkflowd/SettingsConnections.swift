@@ -37,7 +37,9 @@ struct SettingsNote: View {
 struct CopyableCode: View {
     let label: String
     let code: String
-    @State private var copied = false
+    /// A class under @StateObject rather than @State, which is a macro in this SDK (see PointerCursor).
+    private final class Copied: ObservableObject { @Published var on = false }
+    @StateObject private var copied = Copied()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -52,11 +54,11 @@ struct CopyableCode: View {
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Palette.field))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.edge, lineWidth: 1))
-                Button(copied ? "Copied" : "Copy") {
+                Button(copied.on ? "Copied" : "Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(code, forType: .string)
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                    copied.on = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [copied] in copied.on = false }
                 }
                 .buttonStyle(AppSecondaryButtonStyle())
                 .accessibilityLabel("Copy \(label)")
