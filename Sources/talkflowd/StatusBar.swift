@@ -401,10 +401,9 @@ final class StatusBar: NSObject, NSMenuDelegate {
     }
 
     /// Draws the 5-bar waveform mark, `shiftX` points to the right of centre.
-    private static func drawBars(in rect: NSRect, shiftX: CGFloat) {
+    /// `barWidth` and `spacing` narrow it for the meeting sign.
+    private static func drawBars(in rect: NSRect, shiftX: CGFloat, barWidth: CGFloat = 2.2, spacing: CGFloat = 1.6) {
         let barCount = 5
-        let barWidth: CGFloat = 2.2
-        let spacing: CGFloat = 1.6
         let totalWidth = CGFloat(barCount) * barWidth + CGFloat(barCount - 1) * spacing
         let startX = (rect.width - totalWidth) / 2 + shiftX
         let heights: [CGFloat] = [0.4, 0.65, 1.0, 0.65, 0.4]
@@ -428,13 +427,16 @@ final class StatusBar: NSObject, NSMenuDelegate {
     }()
 
     /// The mark with a dot on it: the meeting sign. Template, so dictation's
-    /// red/orange tint still applies on top during a meeting. The bars sit 2pt
-    /// to the left to make room for the dot.
+    /// red/orange tint still applies on top during a meeting. The item is a
+    /// fixed 18pt square and the full mark is 17.4pt wide, so a dot drawn
+    /// over it sat on the 4th and 5th bars. Here the bars keep their heights
+    /// but are narrower (13.8pt) and sit at the left edge, leaving the top
+    /// right corner to the dot with clear space all round.
     private static let meetingImage: NSImage = {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
-            drawBars(in: rect, shiftX: -2)
-            let d: CGFloat = 5
-            let center = CGPoint(x: rect.width - 3, y: rect.height - 3.5)
+            drawBars(in: rect, shiftX: -1.9, barWidth: 1.8, spacing: 1.2)
+            let d: CGFloat = 4
+            let center = CGPoint(x: rect.width - d / 2, y: rect.height - d / 2)
             NSBezierPath(ovalIn: NSRect(x: center.x - d / 2, y: center.y - d / 2, width: d, height: d)).fill()
             return true
         }

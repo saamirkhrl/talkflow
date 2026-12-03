@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notes.onRecordingChange = { [weak self] on in
             self?.statusBar.setMeetingRecording(on)
             self?.meetingWidget.update(recording: on)
+            DockIcon.setMeetingRecording(on)
         }
         statusBar.onStopMeeting = { [weak self] in self?.notes.stop() }
         // The window first, then the page: opening Notes while it is already
