@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// The app window's palette, from the colours the dashboard and setup
-/// already use (paper, ink, graphite). Separate names from setup's private
+/// already use (paper, ink, graphite). The light values match the website's
+/// meeting notes mock (NoteTaker.tsx). Separate names from setup's private
 /// Color extension so the two never clash.
 enum Palette {
     static func dynamicNS(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> NSColor {
@@ -23,16 +24,16 @@ enum Palette {
     }
 
     static let window = dynamic(light: 0xF5F5F3, dark: 0x1F1E22)
-    static let sidebar = dynamic(light: 0xEDEDEA, dark: 0x19181C)
+    static let sidebar = dynamic(light: 0xEEEEEB, dark: 0x19181C)
     static let card = dynamic(light: 0xFFFFFF, dark: 0x2A292F)
     static let field = dynamic(light: 0xFFFFFF, dark: 0x19181C)
     static let ink = dynamic(light: 0x1F1E22, dark: 0xF5F5F3)
-    static let muted = dynamic(light: 0x5F5E66, dark: 0xA9A8AF)
+    static let muted = dynamic(light: 0x6B6A6F, dark: 0xA9A8AF)
     static let warn = dynamic(light: 0xB4541A, dark: 0xE8955A)
     /// The website's blue and coral, used on Home.
     static let brand = dynamic(light: 0x0A41BF, dark: 0x5B8CFF)
     static let coral = dynamic(light: 0xF65D4B, dark: 0xFF7A69)
-    static let cardStroke = dynamic(light: 0x1F1E22, dark: 0xF5F5F3, lightAlpha: 0.10, darkAlpha: 0)
+    static let cardStroke = dynamic(light: 0xE2E1DE, dark: 0xF5F5F3, darkAlpha: 0)
     static let line = ink.opacity(0.12)
     static let hairline = ink.opacity(0.08)
     static let edge = ink.opacity(0.10)

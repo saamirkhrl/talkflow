@@ -34,7 +34,7 @@ enum UserData {
         "dictionaryAddedWords",
         // Comfort settings only. The opt-ins that reach outside talkflow (calendar, MCP access, sync, Azure, OpenRouter)
         // are left out on purpose: a reinstall asks for them again, like the API keys.
-        "doubleTapHandsFree", "meetingWidget", "menuClickShowsMenu",
+        "doubleTapHandsFree", "meetingWidget", "menuClickShowsMenu", "windowLook",
     ]
 
     private static var observer: NSObjectProtocol?
