@@ -220,6 +220,13 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "menuClickShowsMenu") }
     }
 
+    /// The app window's look, from the sidebar's Light mode / Dark mode button: "light" or "dark".
+    /// Nil until the button is first used: the window follows the system appearance.
+    static var windowLook: WindowLook? {
+        get { defaults.string(forKey: "windowLook").flatMap(WindowLook.init(rawValue:)) }
+        set { defaults.set(newValue?.rawValue, forKey: "windowLook") }
+    }
+
     /// The keys held to dictate, from the Settings page. Fn by default.
     /// Stored as "macHotkey" because the keycodes are the Mac's own.
     static var hotkey: HotkeySpec {
@@ -245,4 +252,9 @@ extension Notification.Name {
     static let hotkeyChanged = Notification.Name("talkflowHotkeyChanged")
     /// Posted when the recording bar is turned on or off in Settings.
     static let meetingWidgetChanged = Notification.Name("talkflowMeetingWidgetChanged")
+}
+
+/// A look the app window can be pinned to, instead of following the system appearance.
+enum WindowLook: String {
+    case light, dark
 }

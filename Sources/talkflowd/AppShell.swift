@@ -65,6 +65,11 @@ final class AppWindowModel: ObservableObject {
     }
     /// Whether setup has anything left to do (same test as the menu bar's
     /// "Finish setup..."). Re-read by `refresh`.
+    /// The window's pinned look (Light mode / Dark mode in the sidebar); nil follows the system.
+    /// `DashboardController` applies it to the window.
+    @Published var look: WindowLook? = Preferences.windowLook {
+        didSet { Preferences.windowLook = look }
+    }
     @Published var setupNeeded = false
     @Published private(set) var hotkeyName = Preferences.hotkey.name
     /// Only for `--dashboardshot`, to draw the update banner and About row
@@ -155,6 +160,7 @@ struct AppShellView: View {
 private struct Sidebar: View {
     @ObservedObject var model: AppWindowModel
     @ObservedObject var updater: Updater
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -177,23 +183,30 @@ private struct Sidebar: View {
         .background(Palette.sidebar)
     }
 
-    /// The running version and the one update control, so both are in
-    /// reach from every section. Same states as Settings > About > Updates.
+    /// The light/dark switch and the one update control, so both are in
+    /// reach from every section. Same update states as Settings > About > Updates.
     @ViewBuilder private var footer: some View {
         let state = model.updateOverride ?? updater.state
         let live = model.updatesEnabled && model.updateOverride == nil
         let preview = "Not available in a preview."
+        let dark = colorScheme == .dark
         VStack(alignment: .leading, spacing: 8) {
+            Button {
+                model.look = dark ? .light : .dark
+            } label: {
+                Label(dark ? "Light mode" : "Dark mode", systemImage: dark ? "sun.max" : "moon")
+            }
+            .buttonStyle(AppSecondaryButtonStyle())
+            .help(dark ? "Show talkflow in light mode" : "Show talkflow in dark mode")
+            .padding(.bottom, 6)
             Group {
                 switch state {
-                case .idle, .checking: Text("Version \(Updater.currentVersion)")
-                case .upToDate: Text("Version \(Updater.currentVersion). Up to date.")
-                case .available(let release): Text("Version \(Updater.currentVersion). \(release.version) is available.")
+                case .idle, .checking: EmptyView()
+                case .upToDate: Text("Up to date.")
+                case .available: Text("An update is available.")
                 case .downloading: Text("Downloading update...")
                 case .installing: Text("Installing...")
-                case .failed(let message):
-                    Text("Version \(Updater.currentVersion). ").foregroundColor(Palette.muted)
-                        + Text(message).foregroundColor(Palette.warn)
+                case .failed(let message): Text(message).foregroundColor(Palette.warn)
                 }
             }
             .font(AppFont.caption)
