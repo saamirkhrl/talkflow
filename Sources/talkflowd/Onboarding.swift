@@ -684,6 +684,11 @@ final class OnboardingModel: ObservableObject {
     }
     @Published var needsRestart = false
     @Published var launchAtLogin = true
+    /// The last page's optional word field: names and terms for the
+    /// Dictionary, so whisper knows them from the first dictation.
+    @Published var wordDraft = ""
+    /// What this setup added, in the order typed, for the line under the field.
+    @Published private(set) var setupWords: [String] = []
     @Published var practice = "" {
         didSet { checkTryIt() }
     }
@@ -985,8 +990,27 @@ final class OnboardingModel: ObservableObject {
         language = DictationLanguage.speaking(ticked)
     }
 
+    var canAddWords: Bool { !WordList.entries(wordDraft).isEmpty }
+
+    /// Return in the field and its Add button. Writes straight to the
+    /// Dictionary's lists (the same `defaults` setup uses, so a snapshot's
+    /// in-memory store never touches the real list).
+    func addWords() {
+        let entries = WordList.entries(wordDraft)
+        guard !entries.isEmpty else { return }
+        let defaults = environment.defaults
+        WordList.save(WordList.adding(all: entries, to: WordList.load(from: defaults)), to: defaults)
+        for word in entries {
+            setupWords.removeAll { $0.caseInsensitiveCompare(word) == .orderedSame }
+            setupWords.append(word)
+        }
+        wordDraft = ""
+    }
+
     func finish() {
         hideGuideIfShown()
+        // Typed but not added: Done adds it rather than dropping it.
+        addWords()
         environment.defaults.set(true, forKey: Onboarding.completedKey)
         environment.defaults.removeObject(forKey: Onboarding.progressKey)
         if loginItemAvailable { applyLoginItem() }
@@ -1326,13 +1350,13 @@ extension OnboardingController {
     /// to an older build, which is what makes a missing one stale. The
     /// engine never answers and its setup never runs, so each shot sets the
     /// engine state it shows. The guide answers `guide`.
-    private static func snapshotModel(
+    /// `--dictionarytest` passes its own `defaults` to read back what setup saved.
+    static func snapshotModel(
         mic: Permissions.MicrophoneStatus = .granted, ax: Bool = true, im: Bool = true,
         engineInstalled: Bool = true, olderGrants: Bool = false,
         audio: SystemAudioStatus = .unknown, location: AppLocation = .fine,
-        guide: GuideOutcome = .shown
+        guide: GuideOutcome = .shown, defaults: UserDefaults = EphemeralDefaults()
     ) -> OnboardingModel {
-        let defaults = EphemeralDefaults()
         if olderGrants {
             // Grants from an older build mean setup was finished before.
             defaults.set(true, forKey: Onboarding.completedKey)
@@ -1460,6 +1484,12 @@ extension OnboardingController {
             },
             make("meeting-notes-allowed", snapshotModel(audio: .granted)) { $0.step = .meetingNotes },
             make("done", snapshotModel()) { $0.step = .done },
+            make("done-words", snapshotModel()) {
+                $0.step = .done
+                $0.wordDraft = "Siobhan, Kubernetes"
+                $0.addWords()
+                $0.wordDraft = "Figma"
+            },
             ("guide-drag", guideShot(.drag)),
             ("guide-switch-on", guideShot(.switchOn)),
         ]
