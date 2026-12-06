@@ -29,12 +29,15 @@ app="$work/talkflow.app"
 [ -d "$app" ] || fail "the download does not contain talkflow.app"
 
 # A build for the other kind of Mac would install and then not open.
+# Uses `file`, not `lipo`: on a Mac without the Command Line Tools, lipo is
+# only a shim that fails, which used to read as "unsupported Mac" (#120).
 arch=$(uname -m)
-archs=$(lipo -archs "$app/Contents/MacOS/talkflowd" 2>/dev/null || echo "")
-case " $archs " in
-    *" $arch "*) ;;
-    *) fail "this release does not run on $arch Macs yet. See https://github.com/$REPO/releases" ;;
-esac
+if info=$(file -b "$app/Contents/MacOS/talkflowd" 2>/dev/null) && [ -n "$info" ]; then
+    printf '%s\n' "$info" | grep -Eq "executable $arch( |\]|$)" \
+        || fail "this release does not run on $arch Macs yet. See https://github.com/$REPO/releases"
+else
+    echo "warning: could not check which Macs this build runs on; installing anyway" >&2
+fi
 
 dest="/Applications"
 [ -w "$dest" ] || { dest="$HOME/Applications"; mkdir -p "$dest"; }
