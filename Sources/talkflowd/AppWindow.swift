@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Who needs the Dock icon. talkflow is a menu bar app (LSUIElement); it is
@@ -89,6 +90,7 @@ final class DashboardController: NSWindowController, NSWindowDelegate {
     let model: AppWindowModel
     private let mode: Mode
     private var keyObserver: NSObjectProtocol?
+    private var lookObserver: AnyCancellable?
     var onClose: (() -> Void)?
 
     var setupNeeded: () -> Bool {
@@ -133,6 +135,8 @@ final class DashboardController: NSWindowController, NSWindowDelegate {
             // The preview never writes the window frame anywhere.
             window.center()
         }
+        // The sidebar's Light mode / Dark mode button; nil follows the system.
+        lookObserver = model.$look.sink { [weak window] look in window?.appearance = look?.appearance }
         keyObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
         ) { [weak self] _ in self?.model.refresh() }
@@ -272,4 +276,8 @@ enum MainMenu {
 
         NSApp.mainMenu = main
     }
+}
+
+extension WindowLook {
+    var appearance: NSAppearance? { NSAppearance(named: self == .dark ? .darkAqua : .aqua) }
 }
