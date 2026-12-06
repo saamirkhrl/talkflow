@@ -405,7 +405,7 @@ struct OnboardingView: View {
                 systemAudioCard
             }
         case .done:
-            page("You're all set.", "Hold \(shortcut) in any app to dictate.") { EmptyView() }
+            page("You're all set.", "Hold \(shortcut) in any app to dictate.") { wordsCard }
         }
     }
 
@@ -739,6 +739,50 @@ struct OnboardingView: View {
             Button("Globe key opens emoji? Set it to Do Nothing") { Permissions.openKeyboardSettings() }
                 .buttonStyle(AppLinkButtonStyle())
         }
+    }
+
+    /// Optional: names and terms whisper would otherwise miss, added to the
+    /// Dictionary. Done adds whatever is still typed.
+    private var wordsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Words talkflow should know (optional)").font(AppFont.bodyMedium)
+            HStack(spacing: 10) {
+                wordField
+                Button("Add") { model.addWords() }
+                    .buttonStyle(AppPrimaryButtonStyle(height: 36))
+                    .disabled(!model.canAddWords)
+                    .accessibilityHint("Adds the words to your Dictionary")
+            }
+            small("Your name, people you work with, brands, jargon. Separate them with commas. You can add more in Dictionary anytime.")
+            if !model.setupWords.isEmpty {
+                statusLine(.good, "Added to Dictionary: " + model.setupWords.joined(separator: ", "))
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var wordField: some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
+        Group {
+            if snapshot {
+                // ImageRenderer cannot draw a live text field.
+                Text(model.wordDraft.isEmpty ? "Siobhan, Kubernetes" : model.wordDraft)
+                    .font(AppFont.body)
+                    .foregroundColor(model.wordDraft.isEmpty ? Palette.muted.opacity(0.7) : Palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TextField("Siobhan, Kubernetes", text: $model.wordDraft)
+                    .textFieldStyle(.plain)
+                    .font(AppFont.body)
+                    .onSubmit { model.addWords() }
+                    .accessibilityLabel("Words talkflow should know")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 36)
+        .background(shape.fill(Palette.field))
+        .overlay(shape.stroke(Palette.ink.opacity(0.28), lineWidth: 1))
     }
 
     @ViewBuilder

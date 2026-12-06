@@ -88,6 +88,36 @@ enum DictionarySelfTest {
         check(UserData.settingKeys.contains(WordList.addedKey) && UserData.settingKeys.contains("learnedWords"),
               "24 both word lists are in the settings backup")
 
+        // Setup's word field (the last page).
+        let e1 = WordList.entries(" Siobhan, Kubernetes ,, \n")
+        check(e1 == ["Siobhan", "Kubernetes"], "25 entries split on commas, blanks dropped", "\(e1)")
+        check(WordList.entries(" , ,").isEmpty && WordList.entries("").isEmpty, "26 only commas and spaces is nothing")
+        check(WordList.entries("New York") == ["New York"], "27 inner space kept in an entry")
+
+        let e2 = WordList.adding(all: ["a", "b"], to: S(words: ["old"], added: []))
+        check(e2.words == ["b", "a", "old"] && e2.added == ["b", "a"], "28 adding all: last typed on top", "\(e2)")
+
+        let mem = EphemeralDefaults()
+        WordList.save(S(words: ["x"], added: ["x"]), to: mem)
+        check(WordList.load(from: mem) == S(words: ["x"], added: ["x"]), "29 save then load round-trips")
+        check(mem.object(forKey: "learnedWords") as? [String] == ["x"], "30 saved under the key dictation reads")
+
+        let setupDefaults = EphemeralDefaults()
+        WordList.save(S(words: ["Learned"], added: []), to: setupDefaults)
+        let setup = OnboardingController.snapshotModel(defaults: setupDefaults)
+        setup.wordDraft = "Siobhan, kubernetes"
+        check(setup.canAddWords, "31 setup can add a typed word")
+        setup.addWords()
+        setup.wordDraft = "Kubernetes"
+        setup.addWords()
+        let saved = WordList.load(from: setupDefaults)
+        check(saved.words == ["Kubernetes", "Siobhan", "Learned"] && saved.added == ["Kubernetes", "Siobhan"],
+              "32 setup adds to the Dictionary, keeps learned words", "\(saved)")
+        check(setup.setupWords == ["Siobhan", "Kubernetes"] && setup.wordDraft.isEmpty,
+              "33 setup lists each once, field cleared", "\(setup.setupWords)")
+        setup.wordDraft = "  "
+        check(!setup.canAddWords, "34 setup cannot add blanks")
+
         report(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
         exit(failures == 0 ? 0 : 1)
     }

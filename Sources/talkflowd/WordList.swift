@@ -34,6 +34,33 @@ enum WordList {
         return State(words: words, added: pruned(added, to: words))
     }
 
+    /// What setup's word field takes: several words at once, split on commas
+    /// ("Kharel, Postgres"), each trimmed, blanks dropped.
+    static func entries(_ raw: String) -> [String] {
+        raw.split(separator: ",", omittingEmptySubsequences: true).compactMap { trimmed(String($0)) }
+    }
+
+    /// Adds each in turn, so the last one typed ends up on top, as if they
+    /// had been added one by one.
+    static func adding(all words: [String], to state: State, limit: Int = Vocabulary.limit) -> State {
+        words.reduce(state) { adding($1, to: $0, limit: limit) }
+    }
+
+    /// The stored lists. Read with `object(forKey:)`, which setup's
+    /// in-memory defaults answer too.
+    static func load(from defaults: UserDefaults) -> State {
+        State(words: defaults.object(forKey: wordsKey) as? [String] ?? [],
+              added: defaults.object(forKey: addedKey) as? [String] ?? [])
+    }
+
+    static func save(_ state: State, to defaults: UserDefaults) {
+        defaults.set(state.words, forKey: wordsKey)
+        defaults.set(state.added, forKey: addedKey)
+    }
+
+    /// `Preferences.learnedWords`' key.
+    static let wordsKey = "learnedWords"
+
     static func removing(_ word: String, from state: State) -> State {
         let words = state.words.filter { $0.caseInsensitiveCompare(word) != .orderedSame }
         return State(words: words, added: pruned(state.added, to: words))

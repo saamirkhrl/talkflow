@@ -40,13 +40,11 @@ final class DictionaryModel: ObservableObject {
     /// Always from the stored list, which `Vocabulary.remember` may have
     /// changed since this page last read it.
     private static func load() -> WordList.State {
-        WordList.State(words: Preferences.learnedWords,
-                       added: Preferences.defaults.stringArray(forKey: WordList.addedKey) ?? [])
+        WordList.load(from: Preferences.defaults)
     }
 
     private func save(_ next: WordList.State) {
-        Preferences.learnedWords = next.words
-        Preferences.defaults.set(next.added, forKey: WordList.addedKey)
+        WordList.save(next, to: Preferences.defaults)
         state = next
     }
 }
