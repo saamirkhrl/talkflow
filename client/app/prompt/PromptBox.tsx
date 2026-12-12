@@ -38,7 +38,7 @@ function downloadPrompt(prompt: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// The page's main action, used at the top, above the prompt box and below it:
+// The page's main action, used at the top and above the prompt box:
 // one button that downloads the prompt and talkflow together, and a small
 // round copy button for people who only want the prompt.
 //
@@ -105,7 +105,7 @@ export function PromptActions({ prompt, className }: { prompt: string; className
   );
 }
 
-// The prompt in a scrolling box, with the actions above and below it.
+// The prompt in a scrolling box, with the actions above it.
 export function PromptBox({ prompt }: { prompt: string }) {
   return (
     <div className="mt-6">
@@ -118,7 +118,6 @@ export function PromptBox({ prompt }: { prompt: string }) {
       >
         {prompt}
       </pre>
-      <PromptActions prompt={prompt} className="mt-5" />
     </div>
   );
 }
