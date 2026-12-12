@@ -6,7 +6,7 @@ import { DownloadCta } from "@/components/landing/DownloadCta";
 import { GlassSky } from "@/components/landing/GlassSky";
 import { PROSE } from "@/components/legal/LegalPage";
 import { pageMetadata } from "@/lib/seo";
-import { CopyPromptButton, PromptBox } from "./PromptBox";
+import { PromptActions, PromptBox } from "./PromptBox";
 
 // talkflow.live/prompt: the free Roblox story prompt, linked from Instagram.
 // Unlisted on purpose: not in the footer, the guides list or the sitemap, and
@@ -35,7 +35,7 @@ export default function PromptPage() {
           className={`glass mx-auto max-w-[860px] px-[clamp(24px,6vw,80px)] py-[clamp(40px,6vw,72px)] text-[17px] leading-[1.7] text-ink ${PROSE}`}
         >
           <GlassSky />
-          <CopyPromptButton prompt={PROMPT} />
+          <PromptActions prompt={PROMPT} />
           <h1 className="mt-8 font-serif text-[40px] font-normal leading-[1.1] tracking-[-0.02em] sm:text-[52px]">
             Roblox story videos, made by Claude
           </h1>
@@ -53,7 +53,7 @@ export default function PromptPage() {
             <li>
               Make an empty folder, open a terminal in it and type <code>claude</code>.
             </li>
-            <li>Copy the prompt below and paste it in.</li>
+            <li>Copy the prompt with the round copy button and paste it in.</li>
             <li>
               Claude installs what&apos;s missing (it asks you once first), builds its toolkit and then asks for your
               idea. Give it one line, such as &quot;In this town, every lie makes you one inch shorter&quot;, or type{" "}

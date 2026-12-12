@@ -3,8 +3,10 @@
 import { Check, Copy, Download } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
+import { MAC_DOWNLOAD_URL, WINDOWS_LEGACY } from "@/components/landing/content";
 import { LiquidGlass } from "@/components/landing/LiquidGlass";
 import { buttonClass, GLASS_CORAL } from "@/components/landing/primitives";
+import { useVisitor } from "@/components/landing/visitor";
 
 // Copies text, with a fallback for browsers (in-app browsers such as
 // Instagram's) where the Clipboard API is missing or refused.
@@ -26,9 +28,27 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-// The "Copy the prompt" button. Used at the top of the page, above the
-// prompt box and below it, so nobody has to scroll to copy.
-export function CopyPromptButton({ prompt, className }: { prompt: string; className?: string }) {
+// Saves the prompt as a Markdown file.
+function downloadPrompt(prompt: string) {
+  const url = URL.createObjectURL(new Blob([prompt], { type: "text/markdown;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "roblox-story-prompt.md";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// The page's main action, used at the top, above the prompt box and below it:
+// one button that downloads the prompt and talkflow together, and a small
+// round copy button for people who only want the prompt.
+//
+// Macs get the newest disk image and Windows PCs the legacy installer, both
+// straight from GitHub releases (the browser stays on this page). Any other
+// desktop has no talkflow build, so the button downloads only the prompt.
+// Phones can't run either, so they get a plain "Copy the prompt" button to
+// paste the prompt somewhere they can reach from their computer.
+export function PromptActions({ prompt, className }: { prompt: string; className?: string }) {
+  const { os, mobile } = useVisitor();
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
@@ -37,42 +57,59 @@ export function CopyPromptButton({ prompt, className }: { prompt: string; classN
     if (ok) setTimeout(() => setCopied(false), 2000);
   };
 
+  const talkflowUrl = os === "mac" ? MAC_DOWNLOAD_URL : os === "windows" ? WINDOWS_LEGACY.url : null;
+
+  const download = () => {
+    downloadPrompt(prompt);
+    if (talkflowUrl) window.location.href = talkflowUrl;
+  };
+
+  const status = (
+    <span aria-live="polite" className="sr-only">
+      {copied ? "Prompt copied to the clipboard" : ""}
+    </span>
+  );
+
+  if (mobile) {
+    return (
+      <div className={cn("flex items-center", className)}>
+        <button type="button" onClick={copy} className={cn(buttonClass.primary, "h-12 cursor-pointer px-6 text-[16px]")}>
+          <LiquidGlass tint={GLASS_CORAL} />
+          {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
+          {copied ? "Copied" : "Copy the prompt"}
+        </button>
+        {status}
+      </div>
+    );
+  }
+
   return (
-    <>
-      <button type="button" onClick={copy} className={cn(buttonClass.primary, "h-12 cursor-pointer px-6 text-[16px]", className)}>
+    <div className={cn("flex flex-wrap items-center gap-3", className)}>
+      <button type="button" onClick={download} className={cn(buttonClass.primary, "h-12 cursor-pointer px-6 text-[16px]")}>
         <LiquidGlass tint={GLASS_CORAL} />
-        {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
-        {copied ? "Copied" : "Copy the prompt"}
+        <Download size={18} aria-hidden="true" />
+        {talkflowUrl ? "Download prompt + talkflow" : "Download prompt"}
       </button>
-      <span aria-live="polite" className="sr-only">
-        {copied ? "Prompt copied to the clipboard" : ""}
-      </span>
-    </>
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={copied ? "Copied" : "Copy the prompt"}
+        title={copied ? "Copied" : "Copy the prompt"}
+        className={cn(buttonClass.secondary, "size-12 cursor-pointer")}
+      >
+        <LiquidGlass tint="rgb(7 28 102 / 0.32)" />
+        {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
+      </button>
+      {status}
+    </div>
   );
 }
 
-// The prompt in a scrolling box, with Copy and Download buttons above it and
-// a second Copy button below it.
+// The prompt in a scrolling box, with the actions above and below it.
 export function PromptBox({ prompt }: { prompt: string }) {
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([prompt], { type: "text/markdown;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "roblox-story-prompt.md";
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="mt-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <CopyPromptButton prompt={prompt} />
-        <button type="button" onClick={download} className={cn(buttonClass.secondary, "h-12 cursor-pointer px-5 text-[15px]")}>
-          <LiquidGlass tint="rgb(7 28 102 / 0.32)" />
-          <Download size={16} aria-hidden="true" />
-          Download
-        </button>
-      </div>
+      <PromptActions prompt={prompt} />
       {/* Lenis drives the page scroll and would swallow the wheel here;
           data-lenis-prevent lets the box scroll itself. */}
       <pre
@@ -81,9 +118,7 @@ export function PromptBox({ prompt }: { prompt: string }) {
       >
         {prompt}
       </pre>
-      <div className="mt-5">
-        <CopyPromptButton prompt={prompt} />
-      </div>
+      <PromptActions prompt={prompt} className="mt-5" />
     </div>
   );
 }
