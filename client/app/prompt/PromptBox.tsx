@@ -140,31 +140,32 @@ function CopiedDialog({
       }}
       className="m-auto max-h-[92svh] w-[min(560px,calc(100vw-32px))] overflow-y-auto overscroll-contain rounded-3xl bg-paper p-0 text-left text-ink shadow-[0_24px_80px_rgb(0_0_0/0.35)] backdrop:bg-black/50"
     >
-      <div className="relative px-[clamp(20px,5vw,40px)] py-[clamp(24px,5vw,36px)]">
-        <form method="dialog" className="absolute right-4 top-4">
+      <div className="relative px-6 py-6">
+        <form method="dialog" className="absolute right-3 top-3">
           <button aria-label="Close" className="flex size-9 cursor-pointer items-center justify-center rounded-full hover:bg-ink/5">
             <X size={18} aria-hidden="true" />
           </button>
         </form>
 
-        <span aria-hidden="true" className="flex size-11 items-center justify-center rounded-full bg-[#34c759] text-white">
-          <Check size={22} strokeWidth={2.5} />
-        </span>
-        <h2 id="copied-title" className="mt-5 pr-10 font-serif text-[clamp(28px,4vw,34px)] leading-[1.1] font-normal tracking-[-0.01em]">
-          Your prompt is copied
-        </h2>
-        <p className="mt-3 text-[16px] leading-relaxed text-graphite">
-          It&apos;s on your clipboard. Paste it into Claude Code or any AI agent that can run commands on your computer to
-          make your first video. Enjoy.
-        </p>
+        <div className="flex flex-col items-center pt-2 text-center">
+          <span
+            aria-hidden="true"
+            className="flex size-20 items-center justify-center rounded-full bg-[#34c759] text-white shadow-[0_10px_30px_rgb(52_199_89/0.45)]"
+          >
+            <Check size={44} strokeWidth={3} />
+          </span>
+          <h2 id="copied-title" className="mt-4! font-serif text-[clamp(36px,5.5vw,48px)]! leading-[1.05]! font-normal! tracking-[-0.02em]!">
+            Your prompt is copied
+          </h2>
+        </div>
 
         {withDownload && (
-          <div className="mt-7 rounded-2xl border border-line p-5">
+          <div className="mt-6">
             <div className="flex items-center gap-3">
               <AppIcon className="size-11 flex-none" />
               <div>
-                <p className="text-[16px] font-semibold">talkflow is downloading too</p>
-                <p className="text-[14px] text-graphite">Free and open source. It runs on your own computer.</p>
+                <p className="mt-0! text-[16px] font-semibold">talkflow is downloading too</p>
+                <p className="mt-0.5! text-[14px] text-graphite">Free and open source. It runs on your own computer.</p>
               </div>
             </div>
 
@@ -198,7 +199,7 @@ function CopiedDialog({
           </div>
         )}
 
-        <div className="mt-7 flex flex-wrap items-center gap-3">
+        <div className="mt-6 flex flex-wrap items-center gap-3">
           <form method="dialog">
             <button className="cursor-pointer rounded-full bg-ink px-6 py-2.5 text-[15px] font-medium text-paper">Got it</button>
           </form>
