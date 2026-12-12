@@ -1,11 +1,14 @@
 "use client";
 
-import { Check, Copy, Download } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy, X } from "lucide-react";
+import { useLenis } from "lenis/react";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { AppIcon } from "@/components/brand/Logo";
 import { cn } from "@/lib/cn";
 import { MAC_DOWNLOAD_URL, WINDOWS_LEGACY } from "@/components/landing/content";
 import { LiquidGlass } from "@/components/landing/LiquidGlass";
-import { buttonClass, GLASS_CORAL } from "@/components/landing/primitives";
+import { buttonClass, GLASS_CORAL, RecDot, Waveform } from "@/components/landing/primitives";
 import { useVisitor } from "@/components/landing/visitor";
 
 // Copies text, with a fallback for browsers (in-app browsers such as
@@ -28,28 +31,25 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-// Saves the prompt as a Markdown file.
-function downloadPrompt(prompt: string) {
-  const url = URL.createObjectURL(new Blob([prompt], { type: "text/markdown;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "roblox-story-prompt.md";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-// The page's main action, used at the top and above the prompt box:
-// one button that downloads the prompt and talkflow together, and a small
-// round copy button for people who only want the prompt.
+// The page's main action, used at the top and above the prompt box: one
+// button that copies the prompt and downloads talkflow in the same click, and
+// a small round copy button for people who only want the prompt.
 //
-// Macs get the newest disk image and Windows PCs the legacy installer, both
-// straight from GitHub releases, from a new tab (see download below). Any other
-// desktop has no talkflow build, so the button downloads only the prompt.
-// Phones can't run either, so they get a plain "Copy the prompt" button to
-// paste the prompt somewhere they can reach from their computer.
+// Only one file is downloaded, in this tab: a second download makes Chrome
+// ask "download multiple files?". The click then opens a dialog saying the
+// prompt is on the clipboard, that talkflow is downloading, and what talkflow
+// does. Macs get the newest disk image and Windows PCs the legacy installer,
+// straight from GitHub releases. Any other desktop has no talkflow build, so
+// its button only copies. Phones can't run either, so they get a plain
+// "Copy the prompt" button.
 export function PromptActions({ prompt, className }: { prompt: string; className?: string }) {
   const { os, mobile } = useVisitor();
   const [copied, setCopied] = useState(false);
+  const [withDownload, setWithDownload] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  // The site's smooth scrolling (Lenis) is paused while the dialog is open,
+  // so the page behind stays put.
+  const lenis = useLenis();
 
   const copy = async () => {
     const ok = await copyText(prompt);
@@ -59,17 +59,12 @@ export function PromptActions({ prompt, className }: { prompt: string; className
 
   const talkflowUrl = os === "mac" ? MAC_DOWNLOAD_URL : os === "windows" ? WINDOWS_LEGACY.url : null;
 
-  // Chrome asks "download multiple files?" when one tab starts a second
-  // download, so talkflow is fetched from a new tab: each tab downloads one
-  // file, and Chrome closes a tab that only produced a download.
-  const download = () => {
-    downloadPrompt(prompt);
-    if (!talkflowUrl) return;
-    const link = document.createElement("a");
-    link.href = talkflowUrl;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.click();
+  const copyAndDownload = async () => {
+    await copyText(prompt);
+    if (talkflowUrl) window.location.href = talkflowUrl;
+    setWithDownload(Boolean(talkflowUrl));
+    lenis?.stop();
+    dialog.current?.showModal();
   };
 
   const status = (
@@ -93,10 +88,10 @@ export function PromptActions({ prompt, className }: { prompt: string; className
 
   return (
     <div className={cn("flex flex-wrap items-center gap-3", className)}>
-      <button type="button" onClick={download} className={cn(buttonClass.primary, "h-12 cursor-pointer px-6 text-[16px]")}>
+      <button type="button" onClick={copyAndDownload} className={cn(buttonClass.primary, "h-12 cursor-pointer px-6 text-[16px]")}>
         <LiquidGlass tint={GLASS_CORAL} />
-        <Download size={18} aria-hidden="true" />
-        {talkflowUrl ? "Download prompt + talkflow" : "Download prompt"}
+        <Copy size={18} aria-hidden="true" />
+        {talkflowUrl ? "Copy prompt + download talkflow" : "Copy the prompt"}
       </button>
       <button
         type="button"
@@ -109,7 +104,114 @@ export function PromptActions({ prompt, className }: { prompt: string; className
         {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
       </button>
       {status}
+      <CopiedDialog ref={dialog} withDownload={withDownload} mac={os === "mac"} onClose={() => lenis?.start()} />
     </div>
+  );
+}
+
+// Links inside the dialog leave the page: close it first, so smooth
+// scrolling starts again (onClose) before the next page loads.
+function closeDialog(event: React.MouseEvent<HTMLElement>) {
+  event.currentTarget.closest("dialog")?.close();
+}
+
+// Opens after "Copy prompt + download talkflow": the prompt is on the
+// clipboard, talkflow is downloading, and what talkflow does. Closes on
+// Escape, the close button or a click outside.
+function CopiedDialog({
+  ref,
+  withDownload,
+  mac,
+  onClose,
+}: {
+  ref: React.Ref<HTMLDialogElement>;
+  withDownload: boolean;
+  mac: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <dialog
+      ref={ref}
+      data-lenis-prevent
+      onClose={onClose}
+      aria-labelledby="copied-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) e.currentTarget.close();
+      }}
+      className="m-auto max-h-[92svh] w-[min(560px,calc(100vw-32px))] overflow-y-auto overscroll-contain rounded-3xl bg-paper p-0 text-left text-ink shadow-[0_24px_80px_rgb(0_0_0/0.35)] backdrop:bg-black/50"
+    >
+      <div className="relative px-[clamp(20px,5vw,40px)] py-[clamp(24px,5vw,36px)]">
+        <form method="dialog" className="absolute right-4 top-4">
+          <button aria-label="Close" className="flex size-9 cursor-pointer items-center justify-center rounded-full hover:bg-ink/5">
+            <X size={18} aria-hidden="true" />
+          </button>
+        </form>
+
+        <span aria-hidden="true" className="flex size-11 items-center justify-center rounded-full bg-[#34c759] text-white">
+          <Check size={22} strokeWidth={2.5} />
+        </span>
+        <h2 id="copied-title" className="mt-5 pr-10 font-serif text-[clamp(28px,4vw,34px)] leading-[1.1] font-normal tracking-[-0.01em]">
+          Your prompt is copied
+        </h2>
+        <p className="mt-3 text-[16px] leading-relaxed text-graphite">
+          It&apos;s on your clipboard. Paste it into Claude Code or any AI agent that can run commands on your computer to
+          make your first video. Enjoy.
+        </p>
+
+        {withDownload && (
+          <div className="mt-7 rounded-2xl border border-line p-5">
+            <div className="flex items-center gap-3">
+              <AppIcon className="size-11 flex-none" />
+              <div>
+                <p className="text-[16px] font-semibold">talkflow is downloading too</p>
+                <p className="text-[14px] text-graphite">Free and open source. It runs on your own computer.</p>
+              </div>
+            </div>
+
+            <p className="mt-4 text-[15px] leading-relaxed">
+              You&apos;re about to describe a lot of ideas to Claude. With talkflow you hold a key, say it and let go. Your
+              words are typed into Claude Code, or any other app you&apos;re in.
+            </p>
+
+            {/* What it looks like: talking an idea into Claude Code. */}
+            <div aria-hidden="true" className="mt-4 flex flex-col gap-2 rounded-xl bg-[#1e1e1e] p-4 font-mono text-[13px] text-[#e8e6e3]">
+              <span className="flex items-center gap-2 text-[#999999]">
+                <RecDot />
+                <Waveform bars={10} height={14} barWidth={2} gap={2} className="text-[#d77757]" />
+                holding fn
+              </span>
+              <span>
+                <span className="text-[#999999]">&gt; </span>make a video where in this town every lie makes you one inch
+                shorter
+              </span>
+            </div>
+
+            {mac && (
+              <p className="mt-4 text-[14px] leading-relaxed text-graphite">
+                The first time you open it, macOS asks you to allow it once.{" "}
+                <Link href="/download/mac" onClick={closeDialog} className="text-ink underline underline-offset-4">
+                  Here&apos;s how
+                </Link>
+                .
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="mt-7 flex flex-wrap items-center gap-3">
+          <form method="dialog">
+            <button className="cursor-pointer rounded-full bg-ink px-6 py-2.5 text-[15px] font-medium text-paper">Got it</button>
+          </form>
+          <Link
+            href="/"
+            onClick={closeDialog}
+            className="rounded-full border border-line px-6 py-2.5 text-[15px] font-medium text-ink no-underline! hover:bg-ink/5"
+          >
+            Check out talkflow
+          </Link>
+        </div>
+      </div>
+    </dialog>
   );
 }
 
