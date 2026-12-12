@@ -147,14 +147,8 @@ function CopiedDialog({
           </button>
         </form>
 
-        <div className="flex flex-col items-center pt-2 text-center">
-          <span
-            aria-hidden="true"
-            className="flex size-20 items-center justify-center rounded-full bg-[#34c759] text-white shadow-[0_10px_30px_rgb(52_199_89/0.45)]"
-          >
-            <Check size={44} strokeWidth={3} />
-          </span>
-          <h2 id="copied-title" className="mt-4! font-serif text-[clamp(36px,5.5vw,48px)]! leading-[1.05]! font-normal! tracking-[-0.02em]!">
+        <div className="flex flex-col items-center text-center">
+          <h2 id="copied-title" className="mt-0! px-8 font-serif text-[clamp(36px,5.5vw,48px)]! leading-[1.05]! font-normal! tracking-[-0.02em]!">
             Your prompt is copied
           </h2>
         </div>
