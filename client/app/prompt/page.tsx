@@ -6,7 +6,7 @@ import { DownloadCta } from "@/components/landing/DownloadCta";
 import { GlassSky } from "@/components/landing/GlassSky";
 import { PROSE } from "@/components/legal/LegalPage";
 import { pageMetadata } from "@/lib/seo";
-import { PromptBox } from "./PromptBox";
+import { CopyPromptButton, PromptBox } from "./PromptBox";
 
 // talkflow.live/prompt: the free Roblox story prompt, linked from Instagram.
 // Unlisted on purpose: not in the footer, the guides list or the sitemap, and
@@ -35,8 +35,8 @@ export default function PromptPage() {
           className={`glass mx-auto max-w-[860px] px-[clamp(24px,6vw,80px)] py-[clamp(40px,6vw,72px)] text-[17px] leading-[1.7] text-ink ${PROSE}`}
         >
           <GlassSky />
-          <p className="text-[15px] tracking-[0.01em] text-graphite">Free prompt</p>
-          <h1 className="mt-3 font-serif text-[40px] font-normal leading-[1.1] tracking-[-0.02em] sm:text-[52px]">
+          <CopyPromptButton prompt={PROMPT} />
+          <h1 className="mt-8 font-serif text-[40px] font-normal leading-[1.1] tracking-[-0.02em] sm:text-[52px]">
             Roblox story videos, made by Claude
           </h1>
           <p className="mt-6! text-[19px] leading-[1.6] text-graphite">
