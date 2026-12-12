@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { AppIcon } from "@/components/brand/Logo";
 import { cn } from "@/lib/cn";
 import { MAC_DOWNLOAD_URL, WINDOWS_LEGACY } from "@/components/landing/content";
+import { SHOTS, StepShot } from "@/components/landing/DownloadChooser";
 import { LiquidGlass } from "@/components/landing/LiquidGlass";
 import { buttonClass, GLASS_CORAL, RecDot, Waveform } from "@/components/landing/primitives";
 import { useVisitor } from "@/components/landing/visitor";
@@ -109,6 +110,37 @@ export function PromptActions({ prompt, className }: { prompt: string; className
   );
 }
 
+// How to open talkflow the first time on a Mac, told by the screenshots of
+// the Mac download page with a few words each. talkflow isn't notarized, so
+// macOS blocks the first open until Open Anyway is clicked.
+const MAC_STEPS = [
+  "Drag talkflow into Applications",
+  "Open it, then click Done",
+  "System Settings > Privacy & Security > Open Anyway",
+  "Open talkflow again",
+];
+
+function MacSteps() {
+  return (
+    <ol className="mt-7! flex list-none! flex-col gap-6 pl-0!">
+      {MAC_STEPS.map((label, index) => {
+        const shot = SHOTS[index];
+        return (
+          <li key={label} className="mt-0! flex flex-col gap-3 pl-0!">
+            <span className="flex items-center gap-3 text-[15px] font-medium">
+              <span aria-hidden="true" className="flex size-7 flex-none items-center justify-center rounded-full bg-ink font-serif text-[15px] text-paper">
+                {index + 1}
+              </span>
+              {label}
+            </span>
+            {shot && <StepShot shot={shot} />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 // Links inside the dialog leave the page: close it first, so smooth
 // scrolling starts again (onClose) before the next page loads.
 function closeDialog(event: React.MouseEvent<HTMLElement>) {
@@ -179,15 +211,7 @@ function CopiedDialog({
               </span>
             </div>
 
-            {mac && (
-              <p className="mt-4! text-[14px] leading-relaxed text-graphite">
-                The first time you open it, macOS asks you to allow it once.{" "}
-                <Link href="/download/mac" onClick={closeDialog} className="text-ink underline underline-offset-4">
-                  Here&apos;s how
-                </Link>
-                .
-              </p>
-            )}
+            {mac && <MacSteps />}
           </div>
         )}
 
