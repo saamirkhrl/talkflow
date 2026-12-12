@@ -140,21 +140,19 @@ function CopiedDialog({
       }}
       className="m-auto max-h-[92svh] w-[min(560px,calc(100vw-32px))] overflow-y-auto overscroll-contain rounded-3xl bg-paper p-0 text-left text-ink shadow-[0_24px_80px_rgb(0_0_0/0.35)] backdrop:bg-black/50"
     >
-      <div className="relative px-6 py-6">
-        <form method="dialog" className="absolute right-3 top-3">
+      <div className="relative p-8">
+        <form method="dialog" className="absolute right-5 top-5">
           <button aria-label="Close" className="flex size-9 cursor-pointer items-center justify-center rounded-full hover:bg-ink/5">
             <X size={18} aria-hidden="true" />
           </button>
         </form>
 
-        <div className="flex flex-col items-center text-center">
-          <h2 id="copied-title" className="mt-0! px-8 font-serif text-[clamp(36px,5.5vw,48px)]! leading-[1.05]! font-normal! tracking-[-0.02em]!">
-            Your prompt is copied
-          </h2>
-        </div>
+        <h2 id="copied-title" className="mt-0! pr-10 font-serif text-[clamp(32px,5vw,40px)]! leading-[1.1]! font-normal! tracking-[-0.02em]!">
+          Your prompt is copied
+        </h2>
 
         {withDownload && (
-          <div className="mt-6">
+          <div className="mt-7">
             <div className="flex items-center gap-3">
               <AppIcon className="size-11 flex-none" />
               <div>
@@ -163,7 +161,7 @@ function CopiedDialog({
               </div>
             </div>
 
-            <p className="mt-4 text-[15px] leading-relaxed">
+            <p className="mt-4! text-[15px] leading-relaxed">
               You&apos;re about to describe a lot of ideas to Claude. With talkflow you hold a key, say it and let go. Your
               words are typed into Claude Code, or any other app you&apos;re in.
             </p>
@@ -182,7 +180,7 @@ function CopiedDialog({
             </div>
 
             {mac && (
-              <p className="mt-4 text-[14px] leading-relaxed text-graphite">
+              <p className="mt-4! text-[14px] leading-relaxed text-graphite">
                 The first time you open it, macOS asks you to allow it once.{" "}
                 <Link href="/download/mac" onClick={closeDialog} className="text-ink underline underline-offset-4">
                   Here&apos;s how
@@ -193,7 +191,7 @@ function CopiedDialog({
           </div>
         )}
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
+        <div className="mt-7 flex flex-wrap items-center gap-3">
           <form method="dialog">
             <button className="cursor-pointer rounded-full bg-ink px-6 py-2.5 text-[15px] font-medium text-paper">Got it</button>
           </form>
