@@ -39,7 +39,7 @@ export function CopyPromptButton({ prompt, className }: { prompt: string; classN
 
   return (
     <>
-      <button type="button" onClick={copy} className={cn(buttonClass.primary, "h-12 px-6 text-[16px]", className)}>
+      <button type="button" onClick={copy} className={cn(buttonClass.primary, "h-12 cursor-pointer px-6 text-[16px]", className)}>
         <LiquidGlass tint={GLASS_CORAL} />
         {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
         {copied ? "Copied" : "Copy the prompt"}
@@ -67,7 +67,7 @@ export function PromptBox({ prompt }: { prompt: string }) {
     <div className="mt-6">
       <div className="flex flex-wrap items-center gap-3">
         <CopyPromptButton prompt={prompt} />
-        <button type="button" onClick={download} className={cn(buttonClass.secondary, "h-12 px-5 text-[15px]")}>
+        <button type="button" onClick={download} className={cn(buttonClass.secondary, "h-12 cursor-pointer px-5 text-[15px]")}>
           <LiquidGlass tint="rgb(7 28 102 / 0.32)" />
           <Download size={16} aria-hidden="true" />
           Download
