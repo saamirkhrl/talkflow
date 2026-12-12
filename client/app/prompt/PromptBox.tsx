@@ -43,7 +43,7 @@ function downloadPrompt(prompt: string) {
 // round copy button for people who only want the prompt.
 //
 // Macs get the newest disk image and Windows PCs the legacy installer, both
-// straight from GitHub releases (the browser stays on this page). Any other
+// straight from GitHub releases, from a new tab (see download below). Any other
 // desktop has no talkflow build, so the button downloads only the prompt.
 // Phones can't run either, so they get a plain "Copy the prompt" button to
 // paste the prompt somewhere they can reach from their computer.
@@ -59,9 +59,17 @@ export function PromptActions({ prompt, className }: { prompt: string; className
 
   const talkflowUrl = os === "mac" ? MAC_DOWNLOAD_URL : os === "windows" ? WINDOWS_LEGACY.url : null;
 
+  // Chrome asks "download multiple files?" when one tab starts a second
+  // download, so talkflow is fetched from a new tab: each tab downloads one
+  // file, and Chrome closes a tab that only produced a download.
   const download = () => {
     downloadPrompt(prompt);
-    if (talkflowUrl) window.location.href = talkflowUrl;
+    if (!talkflowUrl) return;
+    const link = document.createElement("a");
+    link.href = talkflowUrl;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.click();
   };
 
   const status = (
