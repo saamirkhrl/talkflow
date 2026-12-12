@@ -131,7 +131,7 @@ const STEPS: ReactNode[] = [
 // public/download-steps/. Sizes are the files' pixels, which are 2x, so each
 // shows at most at half that width. A step without one shows text only.
 type Shot = { src: string; alt: string; width: number; height: number };
-const SHOTS: (Shot | null)[] = [
+export const SHOTS: (Shot | null)[] = [
   {
     src: "/download-steps/drag-to-applications.webp",
     alt: "The talkflow disk image window: drag talkflow to the Applications folder.",
@@ -153,7 +153,7 @@ const SHOTS: (Shot | null)[] = [
   null,
 ];
 
-function StepShot({ shot }: { shot: Shot }) {
+export function StepShot({ shot }: { shot: Shot }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element -- static screenshots, already sized
     <img
