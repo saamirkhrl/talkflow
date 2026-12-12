@@ -9,7 +9,7 @@ Work through the parts in order. Keep your messages to me short and plain. Post 
 ## Part 0: check where you are
 
 - You need to run commands and write files (Claude Code). If you are in a plain chat that cannot run commands, stop and tell me: "This prompt needs Claude Code. Install it from claude.com/claude-code, open it in an empty folder, and paste the prompt again."
-- Check the operating system, CPU, GPU, RAM and free disk space. You need about 15 GB free. An Apple Silicon Mac with 16 GB or more, or a Windows or Linux PC with a dedicated graphics card, works well. Anything slower still works, just slower: say so, with your estimate, and keep going.
+- Check the operating system, CPU, GPU, RAM and free disk space. This works on any computer: Mac, Windows or Linux. You need about 15 GB free. Use the right commands and paths for this system throughout. A slower computer just renders slower: give me your time estimate and keep going.
 - Work in a folder called `roblox-studio/` inside the current folder. If it already exists, read `roblox-studio/STATUS.md` and continue from where it stopped. If the kit is already built and tested, skip straight to Part 4.
 - Keep `STATUS.md` up to date as you go (what is installed and where, what is built, what is tested, the last video made), so a new session can pick up the work.
 

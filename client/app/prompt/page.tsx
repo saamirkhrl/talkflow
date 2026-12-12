@@ -61,7 +61,7 @@ export default function PromptPage() {
             </li>
           </ol>
           <p>
-            You need a Mac with Apple Silicon or a PC with a decent graphics card, and about 15 GB free. The first run
+            It works on any computer: Mac, Windows or Linux. You just need about 15 GB free. The first run
             takes longest because Claude builds the toolkit and renders a test. After that, each new video starts from
             one line.
           </p>
