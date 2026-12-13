@@ -120,6 +120,7 @@ enum StreamSelfTest {
         runSelfCorrectionCases()
         runCorrectionModelCases()
         runInsertOnceCases()
+        runPasteRouteCases()
         runWritingStyleCases()
         runLanguageCases()
         runUpdaterCases()
@@ -142,6 +143,26 @@ enum StreamSelfTest {
         LiveEngineChecks.run { check($0, $1, $2) }
         report(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    /// Which inserts go in as one paste: a multi-event pure insert into a browser.
+    private static func runPasteRouteCases() {
+        report("case: a long insert into a browser is one paste, everything else stays keystrokes")
+        let long = "Okay, so the box is pushing down on the scale with the force of gravity."
+        for (deleting, text, bundle, expected, name) in [
+            (0, long, "com.google.Chrome", true, "Chrome, long insert"),
+            (0, long, "com.brave.Browser", true, "Brave, long insert"),
+            (0, long, "com.apple.Safari", true, "Safari, long insert"),
+            (0, long, "at.studio.AsideBrowser", true, "Aside, long insert"),
+            (0, "Okay, so the box", "com.google.Chrome", false, "Chrome, one event (16 units)"),
+            (0, "Okay, so the box ", "com.google.Chrome", true, "Chrome, two events (17 units)"),
+            (3, long, "com.google.Chrome", false, "Chrome, a rewrite that deletes keeps keystrokes"),
+            (0, long, "com.googlecode.iterm2", false, "iTerm2 keeps keystrokes"),
+            (0, long, "com.tinyspeck.slackmacgap", false, "Slack keeps keystrokes"),
+            (0, long, nil, false, "unknown app keeps keystrokes"),
+        ] as [(Int, String, String?, Bool, String)] {
+            check(LiveType.shouldPaste(deleting: deleting, inserting: text, bundleID: bundle) == expected, "paste route: \(name)")
+        }
     }
 
     /// The rule that decides whether an Accessibility write is believed.
@@ -262,6 +283,11 @@ enum StreamSelfTest {
             ("Um, like, we need more time.", "We need more time."),
             ("it was, like, really good, and she likes Prameen", "It was really good, and she likes Prameen"),
             ("I would like a coffee.", "I would like a coffee."),
+            // The tester's dictation: "um" and the bare filler "like"s go, the real ones stay.
+            ("Um because like I'm seeing my transcript. It still has some likes in here. Things like that.",
+             "Because I'm seeing my transcript. It still has some likes in here. Things like that."),
+            ("Like if you double tap the button you can just like hold down or it's like a toggle.",
+             "If you double tap the button you can just hold down or it's like a toggle."),
         ] {
             let out = Dictation.render(input, leadingSpace: "", structure: true)
             check(out == expected, "filler like end to end: \(input)", out.debugDescription)
@@ -611,6 +637,57 @@ enum StreamSelfTest {
             ("I was like, no way.", "I was like, no way."),
             ("It looks like rain.", "It looks like rain."),
             ("It tastes like chicken, like.", "It tastes like chicken, like."),
+            // Bare filler "like" (no commas): only where it opens a clause or sits before a bare verb.
+            ("Like if you double tap the button it toggles.", "If you double tap the button it toggles."),
+            ("Um because like I'm seeing my transcript.", "Um because I'm seeing my transcript."),
+            ("and like we need to ship it today", "and we need to ship it today"),
+            ("So like if you want to come, text me.", "So if you want to come, text me."),
+            ("Okay, like when you open it the app crashes.", "Okay, when you open it the app crashes."),
+            ("Like I need that.", "Like I need that."),
+            ("You can just like hold down the key.", "You can just hold down the key."),
+            ("You need to like press it twice.", "You need to press it twice."),
+            ("but like it's not a big deal", "but it's not a big deal"),
+            ("I'll like go there after lunch.", "I'll go there after lunch."),
+            ("Like there's no way to turn it off.", "There's no way to turn it off."),
+            // ...and every real "like" stays.
+            ("Like I said, it's fine.", "Like I said, it's fine."),
+            ("Like I care.", "Like I care."),
+            ("Like I care about that.", "Like I care about that."),
+            ("Like you do every morning, stretch first.", "Like you do every morning, stretch first."),
+            ("and like I was saying, it works", "and like I was saying, it works"),
+            ("Like that's going to happen.", "Like that's going to happen."),
+            ("Like it or not, we ship Friday.", "Like it or not, we ship Friday."),
+            ("Like most people, I use it daily.", "Like most people, I use it daily."),
+            ("It's like a toggle.", "It's like a toggle."),
+            ("Things like that.", "Things like that."),
+            ("It looks like I'm late.", "It looks like I'm late."),
+            ("It feels like we should wait.", "It feels like we should wait."),
+            ("It seems like you're busy.", "It seems like you're busy."),
+            ("I feel like if we wait it breaks.", "I feel like if we wait it breaks."),
+            ("Would you like help with that?", "Would you like help with that?"),
+            ("I would like to go home.", "I would like to go home."),
+            ("I'd like to see it.", "I'd like to see it."),
+            ("You can like the post later.", "You can like the post later."),
+            ("You will like it.", "You will like it."),
+            ("You're going to like this.", "You're going to like this."),
+            ("I just like it.", "I just like it."),
+            ("I just like going there.", "I just like going there."),
+            ("Dogs like walks.", "Dogs like walks."),
+            ("I hate it and like it at the same time.", "I hate it and like it at the same time."),
+            ("Eat what you want and like what you eat.", "Eat what you want and like what you eat."),
+            ("It'll take like 10 minutes.", "It'll take like 10 minutes."),
+            ("I was like no way.", "I was like no way."),
+            ("She is like her mother.", "She is like her mother."),
+            ("Do it just like I showed you.", "Do it just like I showed you."),
+            ("It works just like you would expect.", "It works just like you would expect."),
+            ("People like you make it better.", "People like you make it better."),
+            ("Kids like when you read to them.", "Kids like when you read to them."),
+            ("I don't like when it rains.", "I don't like when it rains."),
+            ("Tools like copy and paste help.", "Tools like copy and paste help."),
+            ("Features like search are coming.", "Features like search are coming."),
+            ("Not like I'd know.", "Not like I'd know."),
+            ("They like it when we visit.", "They like it when we visit."),
+            ("Like you know what I mean.", "You know what I mean."),
             ("Things like apples, like pears, are fine.", "Things like apples, like pears, are fine."),
             // negatives: must come back untouched
             ("No, I don't think so.", "No, I don't think so."),

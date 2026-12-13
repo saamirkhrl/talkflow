@@ -64,7 +64,7 @@ enum SelfCorrection {
             // value changed, so "at 4 p.m., scratch that, 5 p.m." keeps the
             // words around the value. scratchThat drops the clause otherwise.
             guard let next = typedRepair(tokens) ?? bridgedRestart(tokens) ?? scratchThat(tokens) ?? restart(tokens)
-                ?? negatedRestart(tokens) ?? falseStart(tokens) ?? stutter(tokens) ?? hedge(tokens) else { break }
+                ?? negatedRestart(tokens) ?? falseStart(tokens) ?? stutter(tokens) ?? hedge(tokens) ?? bareLike(tokens) else { break }
             tokens = next
         }
         let result = tokens.map { $0.leading + $0.word }.joined() + trailingWhitespace(text)
@@ -938,6 +938,68 @@ enum SelfCorrection {
         }
         return nil
     }
+
+    /// Filler "like" with no commas around it. Whisper rarely writes the commas
+    /// that `hedge` needs, so "because like I'm seeing it" and "you can just like
+    /// hold the key" kept every "like". Two narrow shapes only, chosen because
+    /// "like" as a verb or a comparison does not fit either:
+    ///
+    /// - it opens a clause after a sentence start, a comma or a joining word, and
+    ///   a subject or "if"/"when" follows: "Like if you tap", "because like I'm",
+    ///   "and like we need". "like I said", "like you do" and "like I was saying"
+    ///   mean "as" and stay.
+    /// - it sits between "just", a modal or "to" and a bare verb from a short
+    ///   list: "you can just like hold it", "you need to like press it". Neither
+    ///   the verb nor the comparison takes a bare verb after "like".
+    ///
+    /// "I would like a coffee", "it looks like rain", "it's like a toggle", "I was
+    /// like no way" and "like 10 minutes" keep their "like".
+    private static func bareLike(_ tokens: [Token]) -> [Token]? {
+        for i in tokens.indices where tokens[i].norm == "like" && tokens[i].trailingPunctuation == nil {
+            guard i + 1 < tokens.count, !tokens[i + 1].leading.contains("\n") else { continue }
+            let next = likeNorm(tokens[i + 1])
+            let previous = i > 0 ? likeNorm(tokens[i - 1]) : ""
+            let opensClause = isSentenceStart(tokens, i) || tokens[i - 1].trailingPunctuation == ","
+                || (likeLeadIns.contains(previous) && tokens[i - 1].trailingPunctuation == nil)
+            if opensClause, likeClauseOpeners.contains(next), tokens[i + 1].trailingPunctuation == nil, i + 2 < tokens.count {
+                let after = likeNorm(tokens[i + 2])
+                let sarcasm = isSentenceStart(tokens, i) && likeSarcasmWords.contains(after)
+                if !likeAsWords.contains(after), !sarcasm { return delete(tokens, i..<(i + 1)) }
+            }
+            if i > 0, likeVerbLeadIns.contains(previous), tokens[i - 1].trailingPunctuation == nil, likeBareVerbs.contains(next) {
+                return delete(tokens, i..<(i + 1))
+            }
+        }
+        return nil
+    }
+
+    private static func likeNorm(_ token: Token) -> String {
+        token.norm.replacingOccurrences(of: "\u{2019}", with: "'")
+    }
+
+    private static let likeLeadIns: Set<String> = ["and", "but", "because", "cause", "'cause", "so", "or", "then", "plus"]
+    private static let likeClauseOpeners: Set<String> = [
+        "i", "i'm", "i'd", "i've", "i'll", "you", "you're", "you'd", "you've", "you'll",
+        "we", "we're", "we'd", "we've", "we'll", "they", "they're", "they'd", "they've", "they'll",
+        "he", "he's", "she", "she's", "it's", "there's", "if", "when", "whenever", "maybe"
+    ]
+    /// After the subject, these make "like" mean "as": "like I said", "like you do".
+    private static let likeAsWords: Set<String> = [
+        "said", "say", "says", "mentioned", "told", "do", "did", "does", "always", "usually",
+        "was", "were", "am", "thought", "expected", "promised", "would", "used", "already"
+    ]
+    /// Opening a sentence, these make it sarcasm: "Like I care", "Like I need that".
+    private static let likeSarcasmWords: Set<String> = ["care", "need", "could", "believe", "give", "even", "ever"]
+    private static let likeVerbLeadIns: Set<String> = [
+        "just", "can", "could", "should", "will", "gotta", "gonna", "to", "might", "must",
+        "i'll", "you'll", "we'll", "they'll"
+    ]
+    private static let likeBareVerbs: Set<String> = [
+        "go", "do", "make", "take", "get", "hold", "click", "tap", "press", "try", "look", "see", "say",
+        "tell", "ask", "put", "turn", "open", "close", "write", "type", "send", "use", "switch", "start",
+        "stop", "keep", "check", "give", "come", "pick", "move", "find", "add", "show", "drag", "scroll",
+        "hit", "push", "pull", "grab", "select", "swipe", "talk", "speak", "record", "figure", "think"
+    ]
 
     // MARK: - Kinds
 
