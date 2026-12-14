@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let id { self.notes.open(id) } else { self.notes.backToList() }
         }
         statusBar.handsFree = { [weak self] in self?.hotkey.handsFree ?? false }
+        statusBar.lastDictation = { [weak self] in self?.dictation?.lastDictation }
         statusBar.onDictationClicked = { [weak self] in
             guard let self else { return }
             if self.hotkey.handsFree { self.hotkey.finishHandsFree() }
