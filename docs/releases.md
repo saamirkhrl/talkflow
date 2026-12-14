@@ -133,6 +133,14 @@ Three things run it:
    workflows from the copy of the file on the default branch.
 3. Anyone, by hand, with the commands above.
 
+## What goes into a release
+
+A release is built from the checked-out commit, and its notes are generated
+from the PRs merged since the previous tag. So everything merged to `main`
+goes into the next release on its own; nothing has to be listed anywhere.
+`release.sh` fetches `origin/main` and refuses to publish from a checkout that
+is missing any of its commits (it prints them). `--dry-run` skips that check.
+
 ## The install counter
 
 Release builds carry the URL of the anonymous install counter

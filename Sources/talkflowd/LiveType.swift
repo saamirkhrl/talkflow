@@ -67,17 +67,10 @@ enum LiveType {
     /// they leave the clipboard alone, so there is no reason to reach for paste.
     static func rewrite(deleting deleteCount: Int, inserting text: String) {
         let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        if shouldPaste(deleting: deleteCount, inserting: text, bundleID: bundleID) {
-            queue.async {
-                pasteNow(text)
-                print("talkflowd: pasted +\(text.count) into a browser as one event")
-            }
-            return
-        }
         queue.async {
             let chunks = chunked(text)
             let events = deleteCount + chunks.count
-            let gap = events >= burstThreshold ? burstEventGap : eventGap
+            let gap = pacing(events: events, bundleID: bundleID)
             let startedAt = Date()
 
             backspaceNow(count: deleteCount, gap: gap)
@@ -86,90 +79,71 @@ enum LiveType {
             if deleteCount >= burstThreshold { usleep(burstSettle) }
             insertNow(chunks, gap: gap)
 
-            if events >= burstThreshold {
+            if gap == burstEventGap {
                 let elapsed = Date().timeIntervalSince(startedAt)
                 print("talkflowd: keystroke rewrite -\(deleteCount) +\(text.count) = \(events) events in \(String(format: "%.2f", elapsed))s")
             }
         }
     }
 
-    /// Whether an edit goes in as one Cmd+V instead of a burst of key events.
+    /// The pause after each event of one rewrite.
     ///
     /// Web editors (ChatGPT, Gmail, Docs: contenteditable, often ProseMirror)
-    /// handle each 16-character key event as its own input. When the page is busy
-    /// mid-burst - the ChatGPT composer re-lays itself out as the text wraps -
-    /// events are dropped or applied out of order: a tester's "pushing down on
-    /// the scale with the force" arrived as "pushing downth the force ... going
-    /// down? on the scale wi", exactly one 16-unit chunk moved to the end.
-    /// Measured against ProseMirror in Chrome with the page made busy mid-burst,
-    /// the key-event burst came out wrong in 4 of 12 runs and one paste in 0 of 12.
+    /// handle each 16-character key event as its own input, and when the page is
+    /// busy mid-burst - the ChatGPT composer re-lays itself out as the text
+    /// wraps - a fast burst can come out reordered: "pushing down on the scale"
+    /// once arrived with one 16-unit chunk moved to the end. So any insert of
+    /// more than one event into a browser gets the slow pacing, which gives the
+    /// page time to apply each event before the next.
     ///
-    /// Only for a pure insert of more than one event into a browser. Deleting
-    /// keeps its backspaces: a paste cannot replace text before the caret, and a
-    /// paste after backspaces once silently did nothing (see `rewrite`). A single
-    /// event cannot be reordered, so short appends stay keystrokes and leave the
-    /// clipboard alone. Pure, for `--streamtest`.
-    static func shouldPaste(deleting: Int, inserting: String, bundleID: String?) -> Bool {
-        deleting == 0 && chunked(inserting).count > 1 && isBrowser(bundleID: bundleID)
+    /// 0.4.1 sent those inserts as one Cmd+V instead. In Aside the paste posted
+    /// and nothing landed, every time (issue #127), the same silent failure
+    /// recorded for paste above. Keystrokes it is. Pure, for `--streamtest`.
+    static func pacing(events: Int, bundleID: String?) -> useconds_t {
+        if events >= burstThreshold { return burstEventGap }
+        if events > 1, isBrowser(bundleID: bundleID) { return burstEventGap }
+        return eventGap
     }
 
-    private static let vKeycode: CGKeyCode = 9
+    static let slowGap = burstEventGap
+    static let fastGap = eventGap
 
-    /// How long the target gets to read the clipboard before it is put back.
-    private static let pasteSettle: useconds_t = 400_000  // microseconds
+    /// Modifier keys that turn a typed character into a shortcut.
+    private static let chordModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
 
-    /// One Cmd+V carrying `text`, with the user's clipboard put back afterwards.
-    /// Marked transient and concealed (nspasteboard.org) so clipboard history
-    /// apps skip it. Not restored if something else wrote to the clipboard in
-    /// the meantime, so a copy the user makes is never overwritten.
-    private static func pasteNow(_ text: String) {
-        // The clipboard is touched on the main thread only; nothing on the main
-        // thread ever waits on `queue`, so this cannot deadlock.
-        var saved: [[(NSPasteboard.PasteboardType, Data)]] = []
-        var ours = 0
-        DispatchQueue.main.sync { (saved, ours) = claimPasteboard(for: text) }
-        postCommandV()
-        usleep(pasteSettle)
-        DispatchQueue.main.sync { restorePasteboard(saved, ifStill: ours) }
+    /// Whether the user is still physically holding a key that would turn our
+    /// keystrokes into shortcuts. Fn is not one: it is the default dictation
+    /// key and every event already clears it. Pure, for `--streamtest`.
+    static func chordKeyHeld(_ flags: CGEventFlags) -> Bool {
+        !flags.intersection(chordModifiers).isEmpty
     }
 
-    private static func claimPasteboard(for text: String) -> ([[(NSPasteboard.PasteboardType, Data)]], Int) {
-        let board = NSPasteboard.general
-        let saved: [[(NSPasteboard.PasteboardType, Data)]] = (board.pasteboardItems ?? []).map { item in
-            item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+    /// The longest the release write waits for those keys to come up.
+    private static let keysUpTimeout: TimeInterval = 1.5
+
+    /// Holds every write queued after this until the user has let go of
+    /// Command, Shift, Control and Option, or `keysUpTimeout` has passed.
+    ///
+    /// With a shortcut like Shift + Command the release pass can be ready
+    /// while one of those keys is still down (the hold ends as soon as either
+    /// is let go). A key event posted then reaches Chromium and Electron apps
+    /// as Command+text, which they treat as a shortcut and drop, so the
+    /// dictation never appears (issue #127: Grok Build took the same writes
+    /// with Fn and dropped them with Shift + Command). Called once per
+    /// release, before the final write.
+    static func afterChordKeysUp() {
+        queue.async {
+            let deadline = Date().addingTimeInterval(keysUpTimeout)
+            var waited = false
+            while chordKeyHeld(CGEventSource.flagsState(.hidSystemState)), Date() < deadline {
+                waited = true
+                usleep(10_000)
+            }
+            if waited {
+                let still = chordKeyHeld(CGEventSource.flagsState(.hidSystemState))
+                print("talkflowd: waited for the shortcut's keys to come up before writing\(still ? " (still held after \(keysUpTimeout)s, writing anyway)" : "")")
+            }
         }
-        board.clearContents()
-        board.setString(text, forType: .string)
-        board.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
-        board.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-        return (saved, board.changeCount)
-    }
-
-    private static func postCommandV() {
-        let source = CGEventSource(stateID: .combinedSessionState)
-        let v: [UniChar] = Array("v".utf16)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: vKeycode, keyDown: true)
-        let up = CGEvent(keyboardEventSource: source, virtualKey: vKeycode, keyDown: false)
-        // Exactly Command: the dictation key may still read as held (see `backspaceNow`).
-        down?.flags = .maskCommand
-        up?.flags = .maskCommand
-        down?.keyboardSetUnicodeString(stringLength: v.count, unicodeString: v)
-        up?.keyboardSetUnicodeString(stringLength: v.count, unicodeString: v)
-        down?.post(tap: .cgSessionEventTap)
-        up?.post(tap: .cgSessionEventTap)
-    }
-
-    private static func restorePasteboard(_ saved: [[(NSPasteboard.PasteboardType, Data)]], ifStill ours: Int) {
-        let board = NSPasteboard.general
-        guard board.changeCount == ours else { return }
-        board.clearContents()
-        guard !saved.isEmpty else { return }
-        let items = saved.map { pairs -> NSPasteboardItem in
-            let item = NSPasteboardItem()
-            for (type, data) in pairs { item.setData(data, forType: type) }
-            return item
-        }
-        board.writeObjects(items)
     }
 
     /// Runs `block` once everything already queued has actually been posted.

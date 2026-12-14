@@ -2,7 +2,8 @@ import AppKit
 
 /// Minimal menu bar indicator: a bars glyph (matching the app icon) tinted by
 /// state, with a small dot on it while a meeting is being recorded. A click
-/// shows the menu: Open talkflow, Start dictation (hands-free), Take meeting
+/// shows the menu: Open talkflow, Start dictation (hands-free), Copy last
+/// dictation (once there is one), Take meeting
 /// notes, Recent notes, the writing style, Settings and Quit (and "Update to
 /// X.Y.Z..." while a newer version is available, "Finish setup..." while
 /// something setup gives talkflow is missing, "Stop and write notes" while a
@@ -66,6 +67,10 @@ final class StatusBar: NSObject, NSMenuDelegate {
     /// Opens one note in the window, or the notes list for nil.
     var onOpenNote: ((String?) -> Void)?
     private let dictationItem = NSMenuItem(title: "Start dictation", action: nil, keyEquivalent: "")
+    /// The last dictation's text, asked each time the menu opens; nil hides
+    /// "Copy last dictation".
+    var lastDictation: () -> String? = { nil }
+    private let copyLastItem = NSMenuItem(title: "Copy last dictation", action: nil, keyEquivalent: "")
     private let startMeetingItem = NSMenuItem(title: "Take meeting notes", action: nil, keyEquivalent: "")
     private let recentItem = NSMenuItem(title: "Recent notes", action: nil, keyEquivalent: "")
     private let recentMenu = NSMenu(title: "Recent notes")
@@ -87,6 +92,10 @@ final class StatusBar: NSObject, NSMenuDelegate {
         dictationItem.action = #selector(dictationClicked)
         dictationItem.target = self
         menu.addItem(dictationItem)
+        copyLastItem.action = #selector(copyLastClicked)
+        copyLastItem.target = self
+        copyLastItem.isHidden = true
+        menu.addItem(copyLastItem)
         startMeetingItem.action = #selector(startMeetingClicked)
         startMeetingItem.target = self
         menu.addItem(startMeetingItem)
@@ -375,10 +384,17 @@ final class StatusBar: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === self.menu else { return }
         updateLiveItems()
+        copyLastItem.isHidden = lastDictation() == nil
         setupItem.isHidden = !setupNeeded()
         lowerSeparator.isHidden = updateItem.isHidden && setupItem.isHidden
         let current = Preferences.writingStyle.rawValue
         for item in styleItems { item.state = item.representedObject as? String == current ? .on : .off }
+    }
+
+    @objc private func copyLastClicked() {
+        guard let text = lastDictation() else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     func setState(_ state: State) {

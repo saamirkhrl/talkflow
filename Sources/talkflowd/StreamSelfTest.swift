@@ -145,24 +145,39 @@ enum StreamSelfTest {
         exit(failures == 0 ? 0 : 1)
     }
 
-    /// Which inserts go in as one paste: a multi-event pure insert into a browser.
+    /// How each rewrite is paced. No insert goes in as a paste any more: in
+    /// Aside a posted Cmd+V never landed (issue #127). A multi-event insert into
+    /// a browser is paced slowly instead, so a busy web editor cannot reorder it.
     private static func runPasteRouteCases() {
-        report("case: a long insert into a browser is one paste, everything else stays keystrokes")
+        report("case: browser inserts are slow keystrokes, never a paste")
         let long = "Okay, so the box is pushing down on the scale with the force of gravity."
-        for (deleting, text, bundle, expected, name) in [
+        for (deleting, text, bundle, slow, name) in [
             (0, long, "com.google.Chrome", true, "Chrome, long insert"),
             (0, long, "com.brave.Browser", true, "Brave, long insert"),
             (0, long, "com.apple.Safari", true, "Safari, long insert"),
             (0, long, "at.studio.AsideBrowser", true, "Aside, long insert"),
-            (0, "Okay, so the box", "com.google.Chrome", false, "Chrome, one event (16 units)"),
-            (0, "Okay, so the box ", "com.google.Chrome", true, "Chrome, two events (17 units)"),
-            (3, long, "com.google.Chrome", false, "Chrome, a rewrite that deletes keeps keystrokes"),
-            (0, long, "com.googlecode.iterm2", false, "iTerm2 keeps keystrokes"),
-            (0, long, "com.tinyspeck.slackmacgap", false, "Slack keeps keystrokes"),
-            (0, long, nil, false, "unknown app keeps keystrokes"),
+            (0, "Okay, so the box", "at.studio.AsideBrowser", false, "Aside, one event (16 units)"),
+            (0, "Okay, so the box ", "at.studio.AsideBrowser", true, "Aside, two events (17 units)"),
+            (3, long, "com.google.Chrome", true, "Chrome, a rewrite that deletes"),
+            (0, long, "com.googlecode.iterm2", false, "iTerm2, short burst stays fast"),
+            (0, long, "com.tinyspeck.slackmacgap", false, "Slack, short burst stays fast"),
+            (0, long, nil, false, "unknown app, short burst stays fast"),
+            (0, String(repeating: long, count: 6), "com.googlecode.iterm2", true, "iTerm2, release-pass burst is slow"),
         ] as [(Int, String, String?, Bool, String)] {
-            check(LiveType.shouldPaste(deleting: deleting, inserting: text, bundleID: bundle) == expected, "paste route: \(name)")
+            let events = deleting + LiveType.chunked(text).count
+            let gap = LiveType.pacing(events: events, bundleID: bundle)
+            check(gap == (slow ? LiveType.slowGap : LiveType.fastGap), "pacing: \(name)")
         }
+
+        report("case: the release write waits while a shortcut key is still held")
+        check(!LiveType.chordKeyHeld([]), "no keys -> write now")
+        check(!LiveType.chordKeyHeld(.maskSecondaryFn), "Fn (the default shortcut) -> write now")
+        check(!LiveType.chordKeyHeld(.maskAlphaShift), "Caps Lock -> write now")
+        check(LiveType.chordKeyHeld(.maskCommand), "Command still down -> wait")
+        check(LiveType.chordKeyHeld(.maskShift), "Shift still down -> wait")
+        check(LiveType.chordKeyHeld([.maskShift, .maskCommand]), "Shift + Command still down -> wait")
+        check(LiveType.chordKeyHeld([.maskControl, .maskSecondaryFn]), "Control with Fn -> wait")
+        check(LiveType.chordKeyHeld(.maskAlternate), "Option still down -> wait")
     }
 
     /// The rule that decides whether an Accessibility write is believed.

@@ -103,6 +103,11 @@ final class Dictation {
     private var holdNumber = 0
     /// The last dictation inserted, and where, for `Vocabulary`.
     private var lastInsert: (text: String, bundleID: String?)?
+    /// The text of the last finished dictation, whether or not it landed,
+    /// for the menu bar's "Copy last dictation". A keystroke write into an app
+    /// that exposes no text field cannot be checked, so this is the way back
+    /// to a dictation that did not appear (issue #127).
+    private(set) var lastDictation: String?
 
     private var previewTimer: DispatchSourceTimer?
     /// This hold's transcription: settled pieces plus the live tail. Nil between holds.
@@ -335,6 +340,11 @@ final class Dictation {
 
     /// Writes the final text and closes the hold.
     private func deliver(_ final: String, verbatim: String, duration: TimeInterval, liveTyping: Bool) {
+        let kept = final.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !kept.isEmpty { lastDictation = kept }
+        // The keystrokes of this write must not go out as Command+text while a
+        // key of the shortcut (Shift + Command, say) is still down.
+        LiveType.afterChordKeysUp()
         reconcile(to: final, verbatim: verbatim)
         if !field.typedText.isEmpty {
             StatsStore.shared.recordSession(text: field.typedText, durationSeconds: duration)

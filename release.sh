@@ -58,6 +58,20 @@ DMG="$OUT/talkflow-macos.dmg"
 # One binary for Apple Silicon and Intel Macs.
 ARCHS=(--arch arm64 --arch x86_64)
 
+# A release must carry everything merged to main. Building from a stale
+# checkout (or a release branch cut before a fix landed) would ship without
+# it while the generated notes list it as included. Published releases only;
+# a --dry-run may build anything.
+if [ "$DRY_RUN" != "--dry-run" ]; then
+    git -C "$PROJECT_DIR" fetch --quiet origin main
+    if ! git -C "$PROJECT_DIR" merge-base --is-ancestor origin/main HEAD; then
+        echo "error: this checkout is missing commits from origin/main:" >&2
+        git -C "$PROJECT_DIR" log --oneline HEAD..origin/main >&2
+        echo "Merge or rebase onto origin/main, then run the release again." >&2
+        exit 1
+    fi
+fi
+
 # The release certificate (see the top of this file). Keep RELEASE_DR in step
 # with Updater.releaseRequirement in Sources/talkflowd/Updater.swift.
 RELEASE_CERT_SHA1="F38EDDA5DB8580C91C067FF8EE3AEFEF8B5F05BA"
