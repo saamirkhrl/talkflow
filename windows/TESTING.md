@@ -12,7 +12,7 @@ so these checks need a person and a real PC.
 - A pull request build: open the PR's **Windows** check, then **Summary**,
   then download `installer-x64` (it runs on Arm PCs too). It is a
   zip with the installer inside. These builds say "dev build" and a commit in
-  the dashboard instead of a version number.
+  Settings > About instead of a version number.
 
 ## Optional: test in Windows Sandbox (keeps your PC clean)
 
@@ -54,16 +54,18 @@ Write down the result of each step. If one fails, use **Report a problem...**
 in the tray menu (or Settings) right away and attach the zip it saves to your
 Desktop. It has no dictated text.
 
-1. Install. Setup opens. Microphone shows a check (if not, follow its
-   button), the speech engine says "Installed", and the model offers its
-   download.
-2. Download the model. The bar moves, then the engine step says "Running".
-   If it shows an error instead, note the exact words.
-3. In setup, click the **Try it** box, hold **Ctrl + Win**, say a sentence,
-   let go. While holding, the pill at the bottom of the screen shows bars that
-   move with your voice and, after a second or two, your words above it. On
-   release, the words appear in the box. Setup must keep responding (you can
-   drag the window) the whole time.
+1. Install. Setup opens on its welcome page. Get started goes to the
+   microphone step only if Windows blocks the microphone (its button opens the
+   right Settings page), then to the speech engine step, which downloads its
+   model by itself (the bar moves) and then says Ready.
+2. If the engine step shows an error instead, note the exact words, then press
+   Try again.
+3. In setup's Try it step, hold **Ctrl + Win**, say a sentence, let go. While
+   holding, the pill at the bottom of the screen shows bars that move with your
+   voice and, after a second or two, your words above it. On release, the words
+   appear in the box and setup says "It works." Continue, type a name on the
+   last page, Add, Done: the name is in Dictionary. Setup must keep responding
+   (you can drag the window) the whole time.
 4. Open Notepad, click in it, and do the same. Then do it in your browser and
    one chat app.
 5. Let go of **Win** first one time and **Ctrl** first another time. The
@@ -74,7 +76,7 @@ Desktop. It has no dictated text.
    headset switches); talkflow never stops responding.
 7. Hold the shortcut for about a minute and speak continuously. The text
    arrives within a few seconds of letting go.
-8. Settings > **Type while speaking** on. Dictate into Notepad: words appear
+8. Settings > Dictation > **Type while speaking** on. Dictate into Notepad: words appear
    as you speak, and the final text is correct after you let go.
 9. Lock the PC with **Win + L**, sign back in, then press **Ctrl** alone a
    few times and type a little. No dictation pill should appear.
@@ -83,16 +85,16 @@ Desktop. It has no dictated text.
     talkflow running, end `whisper-server.exe` and dictate: the pill should
     say the engine stopped and is starting again, and the next dictation
     works.
-11. The dashboard header shows the version (or "dev build ..."). Click the
-    update link: it ends within a few seconds in "Up to date", "<version> has
-    no Windows build yet", an update button, or an error with Retry. It never
-    stays on "Checking...".
-12. Tray > **Report a problem...**: a zip appears on the Desktop and Explorer
+11. Settings > About shows the version (or "dev build ..."). Click **Check for
+    updates**: it ends within a few seconds in "You're up to date.", "<version>
+    has no Windows build yet.", an **Update to ...** button, or an error with
+    Retry. It never stays on "Checking...".
+12. Tray > **Report a problem...** (or Settings > About > **Save diagnostics**): a zip appears on the Desktop and Explorer
     shows it. Open it: `report.txt`, `talkflow.log` and the engine logs. Search
     them for a sentence you dictated; it must not be there.
 13. Restart Windows with "Start talkflow when I sign in" on: talkflow is in
     the notification area, and dictation works without opening anything.
-14. Settings > **Uninstall...**: the app, models and logs are gone,
+14. Settings > About > **Uninstall...**: the app, models and logs are gone,
     `%APPDATA%\talkflow` is kept.
 15. **First press after a pause.** Dictate once, wait a full minute without
     touching the shortcut, then hold it. If the microphone is slow to open (an
@@ -112,7 +114,7 @@ Desktop. It has no dictated text.
     is typed. Tray > Report a problem: the log line for the hold says "too
     quiet to be speech", with no "transcribed" line after it.
 18. **A slow PC** (an integrated-graphics laptop, a small.en 1 s clip over 0.8
-    s in `report.txt` under "measured here"). Settings > Accurate final pass
+    s in `report.txt` under "measured here"). Settings > Models > Accurate final pass
     says "Not used on this PC" with the reason; `ggml-large-v3-turbo-q5_0.bin`
     is never downloaded to `%LOCALAPPDATA%\talkflow\models`; Task Manager shows
     one `whisper-server.exe`, not two; the Models card shows the live caption
@@ -138,3 +140,18 @@ Desktop. It has no dictated text.
     text arrives as fast as usual: the speech engine stays loaded between
     dictations on Windows (Task Manager shows `whisper-server.exe` the whole
     time).
+22. **Light and dark.** The sidebar's Dark mode / Light mode button switches
+    every talkflow window at once and is kept after a restart. Before it is
+    ever pressed, switching Windows between light and dark app mode switches
+    talkflow too.
+23. **Hands-free from the tray.** Tray > Start dictation, speak, open the tray
+    menu again: Finish dictation types the words.
+
+## UI snapshots
+
+Run `talkflow.exe --snapshots C:\talkflow-shots` (it works while talkflow
+runs, needs no microphone or network, and touches none of your data). It writes
+every app page, Settings page and setup step in light and dark, the dictation
+pill states and the tray menu as text, at 2x, then `index.txt` listing what
+was written. CI uploads the same set as the `ui-snapshots` artifact of the
+**Windows** check (Summary > Artifacts).

@@ -97,6 +97,7 @@ sealed class App : Application
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Contains("--snapshots")) return Snapshots.Run(args);
         if (RunCommand(args) is { } code) return code;
 
         using var instance = new Mutex(initiallyOwned: true, @"Local\talkflow-app", out bool first);

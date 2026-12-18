@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -9,180 +11,117 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Talkflow.Core;
+using Talkflow.Core.Text;
 
 namespace Talkflow;
 
 /// <summary>
-/// First-run setup (Onboarding.swift): three steps, one main action at a time.
-/// Microphone: a check mark, or the one Settings page to open. Speech engine:
-/// the model downloads by itself the moment this opens and the engine starts
-/// when it is done (the download belongs to <see cref="App.ModelDownload"/>, so
-/// closing this window does not stop it). Try it: the box takes the keyboard
-/// when everything works. Opens again whenever something required is missing.
-/// Everything re-checks itself every couple of seconds and whenever the window
-/// is activated, so flipping a switch in Windows Settings shows up here
-/// without a restart. Nothing here waits on the UI thread: the checks run on
-/// the thread pool and only their results are applied here.
+/// First-run setup (OnboardingView.swift, Onboarding.swift): one page at a time
+/// (Welcome, Microphone, Speech engine, Try it, Done), the dots in the header
+/// showing where you are. The flow's decisions live in <see cref="SetupSteps"/>.
+/// The speech model downloads by itself the moment setup sees it missing (the
+/// download belongs to <see cref="App.ModelDownload"/>, so closing this window
+/// does not stop it). Everything re-checks itself every couple of seconds and
+/// whenever the window is activated, so flipping a switch in Windows Settings
+/// shows up here without a restart. Nothing here waits on the UI thread: the
+/// checks run on the thread pool and only their results are applied here.
+/// Live and staged (--snapshots) drawing share one path: <see cref="BuildRoot"/>
+/// draws from a <see cref="SetupInputs"/> and a <see cref="StagedTryIt"/>.
 /// </summary>
 sealed class OnboardingWindow : Window
 {
     sealed record Facts(Microphone.State Mic, bool EngineInstalled, bool ModelComplete);
 
+    enum Tone { Idle, Good, Waiting, Warn, Live }
+
     readonly App _app;
-    readonly DispatcherTimer _poll;
-    readonly TextBlock _lead;
-    readonly Border _micCard, _speechCard, _tryCard;
-    readonly TextBlock _micStatus, _micHint, _speechStatus, _speechDetail, _speechNote;
-    readonly Button _micButton, _retry, _done;
-    readonly ProgressBar _progress = Ui.Progress();
-    readonly TextBox _tryIt;
-    readonly TextBlock _tryPrompt, _placeholder, _successText, _changeShortcut;
-    readonly FrameworkElement _success;
+    readonly bool _snapshot;
+    /// <summary>The practice box lives as long as the window: the page around it is rebuilt, its text is not.</summary>
+    readonly TextBox _tryIt = new();
+    readonly DispatcherTimer? _poll, _clock;
 
     Facts? _facts;
-    SpeechPhase _phase = SpeechPhase.Preparing;
-    Action _micAction = Microphone.OpenSettings;
-    bool _checking, _recheck, _closed, _tried, _wasReady, _kickedEngine;
+    SetupInputs? _inputs;
+    StagedTryIt _try = new(false, false, null, 0, false, "");
+    SetupStep? _step;
+    bool _checking, _recheck, _closed, _kickedEngine, _animate, _focusTry;
+    bool? _prevMicOk, _prevReady;
+    string _lastKey = "";
 
-    public OnboardingWindow(App app)
+    // Try it, live.
+    bool _keyDown, _succeeded;
+    string? _baseline;
+    DateTime? _releasedAt;
+    DateTime _shownAt = DateTime.UtcNow;
+
+    // Done.
+    string _draft = "";
+    List<string> _setupWords = new();
+    bool _startAtSignIn;
+    TextBox? _wordBox;
+    Button? _addButton;
+
+    public OnboardingWindow(App app) : this(app, snapshot: false)
+    {
+    }
+
+    /// <summary>snapshot: no timers, events, polling or focus; the caller stages inputs and renders <see cref="BuildRoot"/>.</summary>
+    internal OnboardingWindow(App app, bool snapshot)
     {
         _app = app;
+        _snapshot = snapshot;
         Title = "talkflow setup";
-        Ui.Style(this, 560, 720);
+        Ui.Style(this, 560, 580);
+        SizeToContent = SizeToContent.WidthAndHeight;
+        _startAtSignIn = snapshot ? !app.HasRunBefore : StartupEntry.IsEnabled || !_app.HasRunBefore;
 
-        // Header.
-        var header = new StackPanel { Margin = new Thickness(0, 0, 0, 22) };
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        brand.Children.Add(new Image { Source = Ui.AppIcon, Width = 40, Height = 40, Margin = new Thickness(0, 0, 14, 0) });
-        var name = Ui.Numeral("Set up talkflow", 30);
-        name.VerticalAlignment = VerticalAlignment.Center;
-        brand.Children.Add(name);
-        header.Children.Add(brand);
-        _lead = Ui.Text("", 13, Ui.Graphite);
-        header.Children.Add(_lead);
-
-        // 1. Microphone.
-        _micButton = Ui.Button("Open microphone settings", () => _micAction(), primary: true);
-        _micButton.Visibility = Visibility.Collapsed;
-        _micCard = BuildCard("Microphone", _micButton, out var micBody);
-        _micStatus = Ui.Detail("Checking...");
-        _micStatus.Margin = new Thickness(0, 4, 0, 0);
-        micBody.Children.Add(_micStatus);
-        _micHint = Ui.Detail("");
-        _micHint.Margin = new Thickness(0, 4, 0, 0);
-        _micHint.Visibility = Visibility.Collapsed;
-        micBody.Children.Add(_micHint);
-
-        // 2. Speech engine.
-        _retry = Ui.Button("Try again", RetrySpeech);
-        _retry.Visibility = Visibility.Collapsed;
-        _speechCard = BuildCard("Speech engine", _retry, out var speechBody);
-        _speechStatus = Ui.Detail("Checking...");
-        _speechStatus.Margin = new Thickness(0, 4, 0, 0);
-        speechBody.Children.Add(_speechStatus);
-        _progress.Margin = new Thickness(0, 10, 0, 0);
-        _progress.Visibility = Visibility.Collapsed;
-        speechBody.Children.Add(_progress);
-        _speechDetail = Ui.Detail("");
-        _speechDetail.Margin = new Thickness(0, 8, 0, 0);
-        _speechDetail.Visibility = Visibility.Collapsed;
-        speechBody.Children.Add(_speechDetail);
-        _speechNote = Ui.Text("", 11, Ui.Graphite);
-        _speechNote.Margin = new Thickness(0, 4, 0, 0);
-        _speechNote.Visibility = Visibility.Collapsed;
-        speechBody.Children.Add(_speechNote);
-
-        // 3. Try it.
-        _tryCard = BuildCard("Try it", null, out var tryBody);
-        _tryPrompt = Ui.Text("", 12, Ui.Graphite);
-        _tryPrompt.Margin = new Thickness(0, 4, 0, 0);
-        tryBody.Children.Add(_tryPrompt);
-        _tryIt = Ui.TextField();
-        _tryIt.Height = 76;
-        _tryIt.TextWrapping = TextWrapping.Wrap;
         _tryIt.AcceptsReturn = true;
-        _tryIt.Padding = new Thickness(10, 8, 10, 8);
+        _tryIt.TextWrapping = TextWrapping.Wrap;
+        _tryIt.BorderThickness = new Thickness(0);
+        _tryIt.Background = Brushes.Transparent;
+        _tryIt.Padding = new Thickness(9, 7, 9, 7);
+        _tryIt.FontSize = 14;
         _tryIt.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         AutomationProperties.SetName(_tryIt, "Try it");
-        _placeholder = Ui.Text("Your words appear here", 12, Ui.Ink_(0.4));
-        _placeholder.Margin = new Thickness(13, 10, 13, 0);
-        _placeholder.IsHitTestVisible = false;
-        _placeholder.VerticalAlignment = VerticalAlignment.Top;
-        var box = new Grid { Margin = new Thickness(0, 10, 0, 0) };
-        box.Children.Add(_tryIt);
-        box.Children.Add(_placeholder);
-        tryBody.Children.Add(box);
-        var successRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
-        successRow.Children.Add(new Path
-        {
-            Data = Geometry.Parse("M 1,7 L 5,11 L 12,2"),
-            Stroke = Ui.Good,
-            StrokeThickness = 2,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
-            Margin = new Thickness(0, 4, 10, 0),
-            VerticalAlignment = VerticalAlignment.Top,
-        });
-        _successText = Ui.Text("", 13, Ui.Ink, FontWeights.SemiBold);
-        successRow.Children.Add(_successText);
-        _success = successRow;
-        tryBody.Children.Add(successRow);
-        _changeShortcut = Ui.Text(SetupFlow.ChangeShortcutNote, 11, Ui.Graphite);
-        _changeShortcut.Margin = new Thickness(0, 10, 0, 0);
-        tryBody.Children.Add(_changeShortcut);
+
+        if (snapshot) return;
+
         _tryIt.TextChanged += (_, _) => OnTryText();
-
-        var body = new StackPanel { Margin = new Thickness(32, 28, 32, 8) };
-        body.Children.Add(header);
-        body.Children.Add(_micCard);
-        body.Children.Add(_speechCard);
-        body.Children.Add(_tryCard);
-        var scroll = new ScrollViewer
-        {
-            Content = body,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        };
-
-        // Footer, always in view: start with Windows, and Done (no button while the engine gets ready).
-        var startup = Ui.Switch(StartupEntry.IsEnabled || !_app.HasRunBefore, StartupEntry.Set);
-        AutomationProperties.SetName(startup, "Start talkflow when I sign in to Windows");
-        if (startup.IsChecked == true) StartupEntry.Set(true);
-        var startRow = Ui.Row("Start with Windows", "", startup);
-        startRow.Margin = new Thickness(0, 0, 0, 14);
-        _done = Ui.Button("Finish later", Close);
-        _done.HorizontalAlignment = HorizontalAlignment.Right;
-        _done.Padding = new Thickness(22, 7, 22, 7);
-        var footer = new StackPanel { Margin = new Thickness(32, 0, 32, 22) };
-        footer.Children.Add(new Border { Height = 1, Background = Ui.Line, Margin = new Thickness(0, 0, 0, 16) });
-        footer.Children.Add(startRow);
-        footer.Children.Add(_done);
-
-        var root = new DockPanel();
-        DockPanel.SetDock(footer, Dock.Bottom);
-        root.Children.Add(footer);
-        root.Children.Add(scroll);
-        Content = root;
-        SetOpacity(root, 1, from: 0, milliseconds: 220);
-
         _poll = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => _ = RefreshAsync(), Dispatcher);
         _poll.Start();
+        _clock = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
+        {
+            if (Step == SetupStep.TryIt) Redraw();
+        }, Dispatcher);
+        _clock.Start();
         _app.EngineChanged += Apply;
         _app.ModelDownload.Changed += OnDownloadChanged;
+        Ui.LookChanged += OnLookChanged;
+        if (_app.Hotkey is { } hotkey)
+        {
+            hotkey.Pressed += OnPressed;
+            hotkey.Released += OnReleased;
+        }
         Activated += (_, _) =>
         {
             _ = RefreshAsync();
-            if (_wasReady && !_tried) FocusTryIt();
+            if (Step == SetupStep.TryIt && !_tryIt.IsKeyboardFocused) FocusTryIt();
         };
         Closed += (_, _) =>
         {
             _closed = true;
             _poll.Stop();
+            _clock.Stop();
             _app.EngineChanged -= Apply;
             _app.ModelDownload.Changed -= OnDownloadChanged;
+            Ui.LookChanged -= OnLookChanged;
+            if (_app.Hotkey is { } hk)
+            {
+                hk.Pressed -= OnPressed;
+                hk.Released -= OnReleased;
+            }
         };
-        Apply();
+        Redraw();
         _ = RefreshAsync();
     }
 
@@ -200,65 +139,65 @@ sealed class OnboardingWindow : Window
         }
     }
 
-    // MARK: - Building blocks
-
-    static Border BuildCard(string title, UIElement? action, out StackPanel body)
+    /// <summary>The page shown. Before the first facts arrive it reads Welcome.</summary>
+    internal SetupStep Step
     {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        body = new StackPanel();
-        body.Children.Add(Ui.Title(title));
-        grid.Children.Add(body);
-        if (action is not null)
+        get => _step ?? SetupStep.Welcome;
+        set
         {
-            Grid.SetColumn(action, 1);
-            if (action is FrameworkElement element)
+            if (_step == value) return;
+            _step = value;
+            _animate = !_snapshot && !Ui.Snapshotting;
+            if (value == SetupStep.TryIt)
             {
-                element.VerticalAlignment = VerticalAlignment.Top;
-                element.Margin = new Thickness(16, 0, 0, 0);
+                _shownAt = DateTime.UtcNow;
+                _keyDown = false;
+                _succeeded = false;
+                _baseline = null;
+                _releasedAt = null;
+                _focusTry = true;
             }
-            grid.Children.Add(action);
         }
-        var card = Ui.Card(grid, new Thickness(18, 14, 18, 16));
-        card.Margin = new Thickness(0, 0, 0, 12);
-        return card;
     }
 
-    // MARK: - Transitions (about 180 ms; none when Windows has animations off)
-
-    static void SetOpacity(UIElement element, double to, double? from = null, int milliseconds = 180)
+    /// <summary>Snapshot seam: the facts and the Try it and Done state to draw.</summary>
+    internal void Stage(SetupInputs inputs, StagedTryIt? tryIt = null, string wordDraft = "", IReadOnlyList<string>? setupWords = null)
     {
-        element.BeginAnimation(OpacityProperty, null);
-        double start = from ?? element.Opacity;
-        element.Opacity = to;
-        if (!SystemParameters.ClientAreaAnimation || Math.Abs(start - to) < 0.01) return;
-        element.BeginAnimation(OpacityProperty, new DoubleAnimation(start, to, TimeSpan.FromMilliseconds(milliseconds)));
+        _inputs = inputs;
+        _try = tryIt ?? new StagedTryIt(false, false, null, 0, false, "");
+        _tryIt.Text = _try.Practice;
+        _draft = wordDraft;
+        _setupWords = setupWords?.ToList() ?? new List<string>();
     }
 
-    /// <summary>Shows or collapses; showing fades in.</summary>
-    static void Show(UIElement element, bool visible)
+    // MARK: - Facts and live state
+
+    bool FirstRun => !_app.HasRunBefore;
+
+    static bool MicOk(SetupInputs? inputs) => inputs?.Mic == Microphone.State.Allowed;
+
+    static bool EngineReady(SetupInputs? inputs) => inputs?.Speech == SpeechPhase.Ready;
+
+    SetupInputs? CurrentInputs()
     {
-        if ((element.Visibility == Visibility.Visible) == visible) return;
-        element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        if (visible) SetOpacity(element, 1, from: 0);
+        if (_facts is not { } facts) return null;
+        var download = _app.ModelDownload;
+        var speech = SetupFlow.Speech(facts.EngineInstalled, facts.ModelComplete || _app.EngineReady, download.Downloading, download.Error is not null,
+            _app.EngineReady, _app.EngineStarting, _app.EngineError is not null);
+        var meter = download.Meter;
+        return new SetupInputs(facts.Mic, speech, meter.Written, meter.Total, meter.BytesPerSecond, download.Error, _app.EngineError,
+            _app.Hotkey?.IsInstalled == true);
     }
 
-    /// <summary>Dims a step that is not reached yet; the first call sets it without a transition.</summary>
-    static void Dim(UIElement element, double opacity)
+    StagedTryIt CurrentTry()
     {
-        bool first = element.GetValue(FrameworkElement.TagProperty) is not double;
-        if (!first && (double)element.GetValue(FrameworkElement.TagProperty) == opacity) return;
-        element.SetValue(FrameworkElement.TagProperty, opacity);
-        if (first) element.Opacity = opacity;
-        else SetOpacity(element, opacity);
+        var now = DateTime.UtcNow;
+        return new StagedTryIt(_keyDown, _baseline is not null, _releasedAt is { } released ? (now - released).TotalSeconds : null,
+            (now - _shownAt).TotalSeconds, _succeeded, _tryIt.Text);
     }
 
-    static void SetText(TextBlock text, string value, Brush color)
-    {
-        if (text.Text != value) text.Text = value;
-        text.Foreground = color;
-    }
+    TryItPhase PhaseOf(SetupInputs inputs, StagedTryIt t) =>
+        SetupSteps.Phase(inputs.ShortcutInstalled, t.KeyDown, t.Succeeded, t.Pressed, t.SinceRelease, t.SinceShown);
 
     // MARK: - Checking
 
@@ -302,170 +241,653 @@ sealed class OnboardingWindow : Window
         else _ = RefreshAsync();
     }
 
-    void RetrySpeech()
-    {
-        if (_phase == SpeechPhase.DownloadFailed) _app.ModelDownload.Retry();
-        else _ = _app.StartEngine();
-        Apply();
-    }
-
-    // MARK: - Showing it
-
-    /// <summary>Draws the window from what is known now. Cheap and safe to call from any event on the UI thread.</summary>
-    void Apply()
+    void OnLookChanged() => Dispatcher.BeginInvoke(() =>
     {
         if (_closed) return;
-        string shortcut = _app.Hotkey.Spec.Describe();
-        _lead.Text = $"Hold {shortcut}, speak, let go.";
-        if (_facts is not { } facts) return;
-
-        var download = _app.ModelDownload;
-        bool micOk = facts.Mic == Microphone.State.Allowed;
-        _phase = SetupFlow.Speech(facts.EngineInstalled, facts.ModelComplete || _app.EngineReady, download.Downloading, download.Error is not null,
-            _app.EngineReady, _app.EngineStarting, _app.EngineError is not null);
-        var stage = SetupFlow.Current(micOk, _phase);
-        bool ready = stage == SetupStage.TryIt;
-
-        ApplyMicrophone(facts.Mic, stage);
-        ApplySpeech(download, stage);
-        ApplyTryIt(ready, shortcut);
-
-        bool[] done = { micOk, _phase == SpeechPhase.Ready, ready && _tried };
-        foreach (var (card, index) in new[] { (_micCard, 0), (_speechCard, 1), (_tryCard, 2) })
-        {
-            bool current = (int)stage == index;
-            card.BorderBrush = current ? Ui.Ink : Ui.Line;
-            Dim(card, current || done[index] ? 1 : 0.55);
-        }
-
-        var (label, primary) = SetupFlow.Footer(stage, _phase, _tried);
-        // Hidden, not collapsed, so the footer keeps its height.
-        _done.Visibility = label is null ? Visibility.Hidden : Visibility.Visible;
-        if (label is not null) _done.Content = label;
-        Ui.SetPrimary(_done, primary);
-
-        // A server that was never asked to start (not failed, not starting): start it, once, after this pass.
-        if (_phase == SpeechPhase.Starting && !_app.EngineStarting && _app.EngineError is null)
-        {
-            if (!_kickedEngine)
-            {
-                _kickedEngine = true;
-                Dispatcher.BeginInvoke(() => _ = _app.StartEngine());
-            }
-        }
-        else _kickedEngine = false;
-    }
-
-    void ApplyMicrophone(Microphone.State mic, SetupStage stage)
-    {
-        if (mic == Microphone.State.Allowed)
-        {
-            SetText(_micStatus, "On.", Ui.Graphite);
-            Show(_micHint, false);
-            Show(_micButton, false);
-            return;
-        }
-        bool none = mic == Microphone.State.NoDevice;
-        SetText(_micStatus, none ? "No microphone found." : "Windows is blocking the microphone.", Ui.Bad);
-        SetText(_micHint, Microphone.Hint(mic), Ui.Graphite);
-        _micButton.Content = none ? "Open sound settings" : "Open microphone settings";
-        _micAction = none ? Microphone.OpenSoundSettings : Microphone.OpenSettings;
-        Ui.SetPrimary(_micButton, stage == SetupStage.Microphone);
-        Show(_micHint, true);
-        Show(_micButton, true);
-    }
-
-    void ApplySpeech(ModelDownload download, SetupStage stage)
-    {
-        string status = "", detail = "", note = "";
-        var statusColor = Ui.Graphite;
-        var detailColor = Ui.Graphite;
-        bool bar = false, retry = false;
-        switch (_phase)
-        {
-            case SpeechPhase.EngineMissing:
-                status = "Some files are missing. Reinstall talkflow.";
-                statusColor = Ui.Bad;
-                break;
-            case SpeechPhase.Preparing:
-                status = "Getting ready...";
-                note = "One-time download, 488 MB.";
-                break;
-            case SpeechPhase.Downloading:
-                var meter = download.Meter;
-                status = meter.Percent is { } percent ? $"Downloading... {percent}%" : "Downloading...";
-                detail = meter.Describe();
-                bar = true;
-                _progress.Value = meter.Total is > 0 ? Math.Min(1, (double)meter.Written / meter.Total.Value) : 0;
-                break;
-            case SpeechPhase.DownloadFailed:
-                status = "The download did not finish.";
-                statusColor = Ui.Bad;
-                detail = download.Error ?? "";
-                detailColor = Ui.Bad;
-                retry = true;
-                break;
-            case SpeechPhase.Starting:
-                status = "Starting...";
-                break;
-            case SpeechPhase.EngineFailed:
-                // Said once and left there: retrying by itself every few seconds would hide the reason.
-                status = _app.EngineError ?? "The speech engine did not start.";
-                statusColor = Ui.Bad;
-                detail = $"Details are in {Log.FilePath}.";
-                retry = true;
-                break;
-            case SpeechPhase.Ready:
-                status = "Ready.";
-                break;
-        }
-        SetText(_speechStatus, status, statusColor);
-        SetText(_speechDetail, detail, detailColor);
-        SetText(_speechNote, note, Ui.Graphite);
-        Show(_progress, bar);
-        Show(_speechDetail, detail.Length > 0);
-        Show(_speechNote, note.Length > 0);
-        Ui.SetPrimary(_retry, stage == SetupStage.Speech);
-        Show(_retry, retry);
-    }
-
-    void ApplyTryIt(bool ready, string shortcut)
-    {
-        _tryIt.IsEnabled = ready;
-        if (!ready)
-        {
-            SetText(_tryPrompt, "Available after setup.", Ui.Graphite);
-            _tryPrompt.FontFamily = Ui.Sans;
-            _tryPrompt.FontSize = 12;
-        }
-        else
-        {
-            _tryPrompt.FontFamily = Ui.Serif;
-            _tryPrompt.FontSize = 20;
-            SetText(_tryPrompt, SetupFlow.TryPrompt(shortcut), Ui.Ink);
-        }
-        Show(_tryPrompt, !_tried);
-        _successText.Text = SetupFlow.TrySuccess(shortcut);
-        Show(_success, _tried);
-
-        if (ready && !_wasReady) FocusTryIt();
-        _wasReady = ready;
-    }
-
-    /// <summary>Puts the caret in the Try it box, after the box has been enabled and laid out.</summary>
-    void FocusTryIt() => Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-    {
-        if (_closed || !_tryIt.IsEnabled || !IsVisible) return;
-        _tryIt.Focus();
-        Keyboard.Focus(_tryIt);
+        Background = Ui.Window;
+        Foreground = Ui.Ink;
+        Redraw(force: true);
+        Ui.ApplyTitleBar(this);
     });
+
+    void OnPressed()
+    {
+        if (Step != SetupStep.TryIt) return;
+        _keyDown = true;
+        _baseline = _tryIt.Text;
+        _releasedAt = null;
+        Redraw();
+    }
+
+    void OnReleased()
+    {
+        if (Step != SetupStep.TryIt) return;
+        _keyDown = false;
+        _releasedAt = DateTime.UtcNow;
+        Redraw();
+    }
 
     void OnTryText()
     {
-        _placeholder.Visibility = _tryIt.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (_tried || !_tryIt.IsEnabled || _tryIt.Text.Trim().Length == 0) return;
-        _tried = true;
-        Log.Write("setup: the first words arrived in the Try it box");
-        Apply();
+        if (_closed || Step != SetupStep.TryIt) return;
+        if (!_succeeded && SetupSteps.Arrived(_baseline, _tryIt.Text))
+        {
+            _succeeded = true;
+            Log.Write("setup: the first words arrived in the Try it box");
+        }
+        Redraw();
+    }
+
+    /// <summary>Takes in what is known now: first step, auto-advance, the engine kick, then draws. Safe from any event on the UI thread.</summary>
+    void Apply()
+    {
+        if (_closed) return;
+        if (CurrentInputs() is { } inputs)
+        {
+            bool micOk = MicOk(inputs), ready = EngineReady(inputs);
+            if (_step is null) Step = SetupSteps.Initial(FirstRun, micOk, ready);
+            else
+            {
+                if (_prevMicOk == false && micOk && Step == SetupStep.Microphone) Advance(SetupStep.Microphone);
+                if (_prevReady == false && ready && Step == SetupStep.Engine) Advance(SetupStep.Engine);
+            }
+            _prevMicOk = micOk;
+            _prevReady = ready;
+
+            // A server that was never asked to start (not failed, not starting): start it, once, after this pass.
+            if (inputs.Speech == SpeechPhase.Starting && !_app.EngineStarting && _app.EngineError is null)
+            {
+                if (!_kickedEngine)
+                {
+                    _kickedEngine = true;
+                    Dispatcher.BeginInvoke(() => _ = _app.StartEngine());
+                }
+            }
+            else _kickedEngine = false;
+        }
+        Redraw();
+    }
+
+    /// <summary>After a short pause, moves on from a step that has just finished, if the person is still on it.</summary>
+    void Advance(SetupStep from)
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromSeconds(SetupSteps.AdvanceDelaySeconds) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (_closed || _step != from || CurrentInputs() is not { } inputs) return;
+            Step = SetupSteps.NextNeeded(from, MicOk(inputs), EngineReady(inputs));
+            Redraw();
+        };
+        timer.Start();
+    }
+
+    void GoNext()
+    {
+        Step = SetupSteps.NextNeeded(Step, MicOk(_inputs), EngineReady(_inputs));
+        Redraw();
+    }
+
+    void GoBack(SetupStep previous)
+    {
+        Step = previous;
+        Redraw();
+    }
+
+    // MARK: - Drawing (live)
+
+    /// <summary>Rebuilds the window's content when something shown has changed.</summary>
+    void Redraw(bool force = false)
+    {
+        if (_closed || _snapshot) return;
+        _inputs = CurrentInputs();
+        _try = CurrentTry();
+        string key = string.Join("|", Step, _step is null, _inputs, _inputs is null ? "" : PhaseOf(_inputs, _try), _try.Practice.Length == 0,
+            _try.Succeeded, string.Join(",", _setupWords), Ui.Dark, FirstRun);
+        if (!force && key == _lastKey) return;
+        _lastKey = key;
+
+        bool tryFocus = _tryIt.IsKeyboardFocused, wordFocus = _wordBox?.IsKeyboardFocused == true;
+        int tryCaret = _tryIt.CaretIndex, wordCaret = _wordBox?.CaretIndex ?? 0;
+        Content = BuildRoot();
+        if (Step == SetupStep.TryIt && (tryFocus || _focusTry))
+        {
+            _focusTry = false;
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (_closed || !IsVisible || Step != SetupStep.TryIt) return;
+                _tryIt.Focus();
+                Keyboard.Focus(_tryIt);
+                _tryIt.CaretIndex = Math.Min(tryCaret, _tryIt.Text.Length);
+            });
+        }
+        else if (wordFocus && _wordBox is { } box)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (_closed || !IsVisible || _wordBox != box) return;
+                box.Focus();
+                box.CaretIndex = Math.Min(wordCaret, box.Text.Length);
+            });
+        }
+    }
+
+    void FocusTryIt()
+    {
+        _focusTry = true;
+        _lastKey = "";
+        Redraw();
+    }
+
+    // MARK: - The tree
+
+    /// <summary>A new 560 x 580 tree for the current step and inputs, Background Window, not attached to any window.</summary>
+    internal FrameworkElement BuildRoot()
+    {
+        var inputs = _inputs;
+        bool micOk = MicOk(inputs), ready = EngineReady(inputs);
+        var step = Step;
+
+        // The practice box moves into the new page; take it out of the old one first.
+        if (_tryIt.Parent is Panel old) old.Children.Remove(_tryIt);
+        _tryIt.Foreground = Ui.Ink;
+        _tryIt.CaretBrush = Ui.Ink;
+        _wordBox = null;
+        _addButton = null;
+
+        var root = new Grid { Width = 560, Height = 580, Background = Ui.Window };
+        var dock = new DockPanel { LastChildFill = true };
+        root.Children.Add(dock);
+
+        bool haveContent = _step is not null || inputs is not null || FirstRun;
+        var header = BuildHeader(step, micOk);
+        DockPanel.SetDock(header, Dock.Top);
+        dock.Children.Add(header);
+
+        if (haveContent)
+        {
+            var footer = BuildFooter(step, inputs, micOk, ready);
+            DockPanel.SetDock(footer, Dock.Bottom);
+            dock.Children.Add(footer);
+        }
+
+        var content = new Border { Margin = new Thickness(40, 28, 40, 12), VerticalAlignment = VerticalAlignment.Top };
+        if (haveContent) content.Child = BuildPage(step, inputs);
+        dock.Children.Add(content);
+        if (_animate && haveContent && SystemParameters.ClientAreaAnimation && !Ui.Snapshotting)
+        {
+            var slide = new TranslateTransform(10, 0);
+            content.RenderTransform = slide;
+            var time = TimeSpan.FromMilliseconds(200);
+            content.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, time));
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(10, 0, time));
+        }
+        _animate = false;
+        return root;
+    }
+
+    FrameworkElement BuildHeader(SetupStep step, bool micOk)
+    {
+        var grid = new Grid { Margin = new Thickness(40, 34, 40, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var brand = new StackPanel { Orientation = Orientation.Horizontal };
+        brand.Children.Add(Ui.AppLogo(26));
+        var name = Ui.Numeral("talkflow", 24);
+        name.Margin = new Thickness(10, 0, 0, 0);
+        name.VerticalAlignment = VerticalAlignment.Center;
+        brand.Children.Add(name);
+        grid.Children.Add(brand);
+
+        if (FirstRun)
+        {
+            var dots = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var dot in SetupSteps.Dots)
+            {
+                var mark = SetupSteps.Mark(dot, step, micOk);
+                dots.Children.Add(new Border
+                {
+                    Height = 6,
+                    Width = mark == DotMark.Current ? 18 : 6,
+                    CornerRadius = new CornerRadius(3),
+                    Margin = new Thickness(dots.Children.Count == 0 ? 0 : 6, 0, 0, 0),
+                    Background = mark switch { DotMark.Current => Ui.Ink, DotMark.Done => Ui.Ink_(0.45), _ => Ui.Ink_(0.15) },
+                });
+            }
+            Grid.SetColumn(dots, 1);
+            grid.Children.Add(dots);
+        }
+        return grid;
+    }
+
+    // MARK: - Pieces
+
+    static FrameworkElement Page(string heading, string text, UIElement? body)
+    {
+        var stack = new StackPanel();
+        var title = Ui.Numeral(heading, 34);
+        title.TextWrapping = TextWrapping.Wrap;
+        stack.Children.Add(title);
+        var lead = Ui.Text(text, 14, Ui.Muted);
+        lead.LineHeight = 20;
+        lead.Margin = new Thickness(0, 12, 0, 0);
+        stack.Children.Add(lead);
+        if (body is not null)
+        {
+            if (body is FrameworkElement fe) fe.Margin = new Thickness(0, 22, 0, 0);
+            stack.Children.Add(body);
+        }
+        return stack;
+    }
+
+    static FrameworkElement RowHead(FrameworkElement icon, string name, string? subtitle, UIElement? control)
+    {
+        var grid = new Grid { Margin = new Thickness(18, 16, 18, 16) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        grid.Children.Add(new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(8), Background = Ui.Ink_(0.07), Child = icon });
+        var text = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(Ui.Text(name, 14, Ui.Ink, FontWeights.Medium));
+        if (subtitle is not null)
+        {
+            var sub = Ui.Text(subtitle, 12, Ui.Muted);
+            sub.Margin = new Thickness(0, 2, 0, 0);
+            text.Children.Add(sub);
+        }
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        if (control is not null)
+        {
+            if (control is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(control, 2);
+            grid.Children.Add(control);
+        }
+        return grid;
+    }
+
+    static FrameworkElement RowDetail(params UIElement[] children)
+    {
+        var stack = new StackPanel { Margin = new Thickness(18, 14, 18, 14) };
+        foreach (var child in children)
+        {
+            if (child is FrameworkElement fe && stack.Children.Count > 0) fe.Margin = new Thickness(0, 10, 0, 0);
+            stack.Children.Add(child);
+        }
+        return stack;
+    }
+
+    static Border SetupCard(FrameworkElement head, FrameworkElement? detail)
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(head);
+        if (detail is not null)
+        {
+            stack.Children.Add(Ui.RowDivider());
+            stack.Children.Add(detail);
+        }
+        return Ui.Card(stack);
+    }
+
+    static FrameworkElement StatusLine(Tone tone, string text)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        FrameworkElement? mark = tone switch
+        {
+            Tone.Good => Ui.Glyph("\uEC61", 14, Ui.Ink),
+            Tone.Waiting => Ui.Spinner(14),
+            Tone.Warn => Ui.Glyph("\uE7BA", 14, Ui.Warn),
+            Tone.Live => Pulse(9),
+            _ => null,
+        };
+        if (mark is not null)
+        {
+            var box = new Grid { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top };
+            mark.HorizontalAlignment = HorizontalAlignment.Center;
+            mark.VerticalAlignment = VerticalAlignment.Center;
+            box.Children.Add(mark);
+            row.Children.Add(box);
+        }
+        var label = Ui.Text(text, 14, tone == Tone.Warn ? Ui.Warn : Ui.Ink);
+        label.VerticalAlignment = VerticalAlignment.Top;
+        row.Children.Add(label);
+        return row;
+    }
+
+    static FrameworkElement DoneLabel(string text)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Ui.Glyph("\uEC61", 14, Ui.Ink));
+        var label = Ui.Text(text, 14, Ui.Ink, FontWeights.Medium);
+        label.Margin = new Thickness(6, 0, 0, 0);
+        row.Children.Add(label);
+        return row;
+    }
+
+    static TextBlock Small(string text, bool warn = false) => Ui.Text(text, 12, warn ? Ui.Warn : Ui.Muted);
+
+    /// <summary>The listening dot: Record red, pulsing 1 to 0.55 unless animations are off or this is a still.</summary>
+    static Ellipse Pulse(double size)
+    {
+        var dot = new Ellipse { Width = size, Height = size, Fill = Ui.Record };
+        if (SystemParameters.ClientAreaAnimation && !Ui.Snapshotting)
+            dot.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0.55, TimeSpan.FromSeconds(0.6))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+            });
+        return dot;
+    }
+
+    static string Capitalized(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    // MARK: - Pages
+
+    FrameworkElement BuildPage(SetupStep step, SetupInputs? inputs)
+    {
+        string shortcut = _app.ShortcutName;
+        if (inputs is null) return Page($"Hold {shortcut}, talk, let go.", "Your words appear wherever you type.", null);
+        switch (step)
+        {
+            case SetupStep.Welcome:
+                return Page($"Hold {shortcut}, talk, let go.", "Your words appear wherever you type.", null);
+            case SetupStep.Microphone:
+                return Page("Let talkflow hear you.", "Your voice becomes text on this PC.", MicrophoneCard(inputs));
+            case SetupStep.Engine:
+                return Page("Getting the speech engine ready.", "It runs on this PC, so your voice stays here.", EngineCard(inputs));
+            case SetupStep.TryIt:
+            {
+                var phase = PhaseOf(inputs, _try);
+                bool success = phase == TryItPhase.Success;
+                var body = new StackPanel();
+                body.Children.Add(PracticeField(phase == TryItPhase.Listening));
+                var status = TryItStatus(phase, shortcut);
+                status.Margin = new Thickness(0, 12, 0, 0);
+                body.Children.Add(status);
+                return Page(success ? "That works." : "Try it.",
+                    success ? $"Hold {shortcut} in any app to dictate." : $"Hold {shortcut}, say something, then let go.", body);
+            }
+            default:
+                return Page("You're all set.", $"Hold {shortcut} in any app to dictate.", WordsSection());
+        }
+    }
+
+    FrameworkElement MicrophoneCard(SetupInputs inputs)
+    {
+        var icon = Ui.Glyph("\uE720", 15, Ui.Ink);
+        var mic = inputs.Mic;
+        if (mic == Microphone.State.Allowed)
+            return SetupCard(RowHead(icon, "Microphone", null, DoneLabel("Allowed")), null);
+        if (mic == Microphone.State.NoDevice)
+            return SetupCard(RowHead(icon, "Microphone", null, Ui.PrimaryButton("Open sound settings", Microphone.OpenSoundSettings)),
+                RowDetail(StatusLine(Tone.Warn, "No microphone found."), Small(Microphone.Hint(mic))));
+        return SetupCard(RowHead(icon, "Microphone", null, Ui.PrimaryButton("Open Settings", Microphone.OpenSettings)),
+            RowDetail(StatusLine(Tone.Warn, "Windows is blocking the microphone."), Small(Microphone.Hint(mic))));
+    }
+
+    FrameworkElement EngineCard(SetupInputs inputs)
+    {
+        UIElement? control = null;
+        FrameworkElement? detail = null;
+        switch (inputs.Speech)
+        {
+            case SpeechPhase.EngineMissing:
+                detail = RowDetail(StatusLine(Tone.Warn, "Some files are missing. Reinstall talkflow."));
+                break;
+            case SpeechPhase.Preparing:
+                control = Ui.Spinner(15);
+                detail = RowDetail(Small("Checking..."));
+                break;
+            case SpeechPhase.Downloading:
+            {
+                control = Ui.Spinner(15);
+                double fraction = inputs.Total is > 0 ? (double)inputs.Written / inputs.Total.Value : 0;
+                string left = inputs.BytesPerSecond is { } bps && bps > 0
+                    ? Capitalized(DownloadText.TimeLeft(Math.Max(0, ((inputs.Total ?? inputs.Written) - inputs.Written) / bps)))
+                    : "Working out the time left";
+                var line = new Grid();
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                line.Children.Add(Small(DownloadText.Sizes(inputs.Written, inputs.Total)));
+                var time = Small(left);
+                Grid.SetColumn(time, 1);
+                line.Children.Add(time);
+                detail = RowDetail(Ui.Bar(fraction, 5), line);
+                break;
+            }
+            case SpeechPhase.DownloadFailed:
+                control = Ui.PrimaryButton("Try again", () =>
+                {
+                    _app.ModelDownload.Retry();
+                    Redraw();
+                });
+                detail = RowDetail(StatusLine(Tone.Warn, "Setup did not finish"), Small(inputs.DownloadError ?? "", warn: true),
+                    Small("Check your internet connection, then press Try again."));
+                break;
+            case SpeechPhase.Starting:
+                control = Ui.Spinner(15);
+                detail = RowDetail(Small("Starting the speech engine..."));
+                break;
+            case SpeechPhase.EngineFailed:
+                control = Ui.PrimaryButton("Try again", () =>
+                {
+                    _ = _app.StartEngine();
+                    Redraw();
+                });
+                detail = RowDetail(StatusLine(Tone.Warn, "Setup did not finish"),
+                    Small(inputs.EngineError ?? "The speech engine did not start.", warn: true),
+                    Small($"Details are in {Log.FilePath}."));
+                break;
+            case SpeechPhase.Ready:
+                control = DoneLabel("Ready");
+                break;
+        }
+        return SetupCard(RowHead(Ui.Bars(15, Ui.Ink), "Speech engine", "One-time download, about 488 MB", control), detail);
+    }
+
+    FrameworkElement PracticeField(bool listening)
+    {
+        var grid = new Grid { Height = 96 };
+        grid.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Background = Ui.Field,
+            BorderBrush = listening ? Ui.Ink : Ui.Line,
+            BorderThickness = new Thickness(listening ? 1.5 : 1),
+        });
+        _tryIt.Margin = new Thickness(2);
+        grid.Children.Add(_tryIt);
+        if (_tryIt.Text.Length == 0)
+        {
+            var hint = Ui.Text(listening ? "Speak now..." : "Your words appear here", 14, Ui.Muted);
+            hint.Opacity = 0.7;
+            hint.Margin = new Thickness(13, 9, 13, 0);
+            hint.VerticalAlignment = VerticalAlignment.Top;
+            hint.IsHitTestVisible = false;
+            grid.Children.Add(hint);
+        }
+        if (listening)
+        {
+            var badge = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(12, 10, 12, 0),
+                IsHitTestVisible = false,
+            };
+            var dot = Pulse(7);
+            dot.VerticalAlignment = VerticalAlignment.Center;
+            badge.Children.Add(dot);
+            var label = Ui.Text("Listening", 11, Ui.Muted);
+            label.Margin = new Thickness(6, 0, 0, 0);
+            badge.Children.Add(label);
+            grid.Children.Add(badge);
+        }
+        return grid;
+    }
+
+    static FrameworkElement TryItStatus(TryItPhase phase, string shortcut) => phase switch
+    {
+        TryItPhase.NoShortcut => StatusLine(Tone.Warn, "talkflow could not listen for its shortcut. Restart talkflow."),
+        TryItPhase.Listening => StatusLine(Tone.Live, "Let go when you are done."),
+        TryItPhase.Writing => StatusLine(Tone.Waiting, "Writing it down..."),
+        TryItPhase.Success => StatusLine(Tone.Good, "It works."),
+        TryItPhase.NothingArrived => StatusLine(Tone.Idle, $"Nothing arrived. Hold {shortcut} for the whole sentence."),
+        TryItPhase.Hint => StatusLine(Tone.Idle, $"Nothing yet? Keep {shortcut} held while you speak."),
+        _ => StatusLine(Tone.Idle, "Ready when you are."),
+    };
+
+    FrameworkElement WordsSection()
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(Ui.Text("Words talkflow should know (optional)", 14, Ui.Ink, FontWeights.Medium));
+
+        var row = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var (host, box) = Ui.InputField("Siobhan, Kubernetes", 36);
+        AutomationProperties.SetName(box, "Words talkflow should know");
+        box.Text = _draft;
+        var add = Ui.PrimaryButton("Add", AddWords, 36);
+        add.Margin = new Thickness(10, 0, 0, 0);
+        add.IsEnabled = WordList.CanAdd(_draft);
+        box.TextChanged += (_, _) =>
+        {
+            _draft = box.Text;
+            add.IsEnabled = WordList.CanAdd(_draft);
+        };
+        box.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            AddWords();
+        };
+        row.Children.Add(host);
+        Grid.SetColumn(add, 1);
+        row.Children.Add(add);
+        stack.Children.Add(row);
+        _wordBox = box;
+        _addButton = add;
+
+        var help = Small("Your name, people you work with, brands, jargon. Separate them with commas. You can add more in Dictionary anytime.");
+        help.Margin = new Thickness(0, 8, 0, 0);
+        stack.Children.Add(help);
+        if (_setupWords.Count > 0)
+        {
+            var added = StatusLine(Tone.Good, "Added to Dictionary: " + string.Join(", ", _setupWords));
+            added.Margin = new Thickness(0, 12, 0, 0);
+            stack.Children.Add(added);
+        }
+        return stack;
+    }
+
+    /// <summary>Saves the words in the field to the Dictionary (as typed there) and lists them under the field.</summary>
+    void AddWords()
+    {
+        var entries = WordList.Entries(_draft);
+        if (entries.Count == 0) return;
+        var state = new WordList.State(_app.Settings.LearnedWords, _app.Settings.DictionaryAddedWords);
+        var next = WordList.AddingAll(entries, state);
+        _app.Settings.LearnedWords = next.Words.ToList();
+        _app.Settings.DictionaryAddedWords = next.Added.ToList();
+        _setupWords = WordList.ListedInSetup(_setupWords, entries);
+        _draft = "";
+        if (_wordBox is not null) _wordBox.Text = "";
+        Redraw();
+    }
+
+    // MARK: - Footer
+
+    FrameworkElement BuildFooter(SetupStep step, SetupInputs? inputs, bool micOk, bool ready)
+    {
+        var grid = new Grid { Height = 36, Margin = new Thickness(40, 16, 40, 16) };
+        for (int i = 0; i < 4; i++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+
+        void Place(UIElement element, int column)
+        {
+            if (element is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(element, column);
+            grid.Children.Add(element);
+        }
+
+        if (step is SetupStep.Microphone or SetupStep.Engine
+            && SetupSteps.PreviousShown(step, micOk, ready, FirstRun) is { } previous)
+        {
+            Place(Ui.LinkButton("Back", () => GoBack(previous)), 0);
+        }
+
+        if (step == SetupStep.Microphone && inputs is not null && EngineProgress(inputs) is { } progress) Place(progress, 2);
+
+        UIElement? button = step switch
+        {
+            SetupStep.Welcome => Ui.PrimaryButton("Get started", GoNext),
+            SetupStep.Microphone or SetupStep.Engine when SetupSteps.CanContinue(step, micOk, ready) => Ui.PrimaryButton("Continue", GoNext),
+            SetupStep.TryIt => Ui.PrimaryButton("Continue", GoNext),
+            SetupStep.Done => Ui.PrimaryButton("Done", Finish),
+            _ => null,
+        };
+        if (button is FrameworkElement b) b.Margin = new Thickness(16, 0, 0, 0);
+        if (button is not null) Place(button, 3);
+
+        if (step == SetupStep.Done)
+        {
+            var left = new StackPanel { Orientation = Orientation.Horizontal };
+            var toggle = Ui.Toggle(_startAtSignIn, on => _startAtSignIn = on);
+            AutomationProperties.SetName(toggle, "Open talkflow when I sign in");
+            left.Children.Add(toggle);
+            var label = Ui.Text("Open talkflow when I sign in", 13, Ui.Ink);
+            label.Margin = new Thickness(10, 0, 0, 0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            left.Children.Add(label);
+            Place(left, 0);
+        }
+
+        var footer = new StackPanel();
+        footer.Children.Add(new Border { Height = 1, Background = Ui.Hairline });
+        footer.Children.Add(grid);
+        return footer;
+    }
+
+    /// <summary>The speech engine's progress beside Continue on the Microphone step.</summary>
+    static FrameworkElement? EngineProgress(SetupInputs inputs)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        FrameworkElement? mark = null;
+        string text;
+        switch (inputs.Speech)
+        {
+            case SpeechPhase.Downloading when DownloadText.Percent(inputs.Written, inputs.Total) is { } percent:
+                mark = new Border { Width = 48, VerticalAlignment = VerticalAlignment.Center, Child = Ui.Bar(inputs.Total is > 0 ? (double)inputs.Written / inputs.Total.Value : 0, 3) };
+                text = $"Speech engine {percent}%";
+                break;
+            case SpeechPhase.Downloading or SpeechPhase.Preparing or SpeechPhase.Starting:
+                mark = Ui.Spinner(11);
+                text = "Speech engine";
+                break;
+            case SpeechPhase.Ready:
+                mark = Ui.Glyph("\uEC61", 11, Ui.Ink);
+                text = "Speech engine ready";
+                break;
+            default:
+                return null;
+        }
+        mark.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(mark);
+        var label = Ui.Text(text, 11, Ui.Muted, wrap: false);
+        label.Margin = new Thickness(mark is TextBlock ? 5 : 8, 0, 0, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(label);
+        return row;
+    }
+
+    void Finish()
+    {
+        AddWords();
+        StartupEntry.Set(_startAtSignIn);
+        Close();
     }
 }
