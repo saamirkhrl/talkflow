@@ -1,589 +1,371 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using Talkflow.Core;
-using Talkflow.Core.Text;
 
 namespace Talkflow;
 
+/// <summary>The app window's sidebar sections, in sidebar order.</summary>
+enum AppSection { Home, Dictionary, Settings }
+
+/// <summary>Settings' pages, in the order of its segmented control.</summary>
+enum SettingsGroup { General, Dictation, Models, ApiKeys, About }
+
 /// <summary>
-/// Dashboard and Settings in one window (Dashboard.swift): stats from
-/// stats.json, a 26-week chart, and every setting. Settings take effect from
-/// the next hold.
+/// The app window (AppShell.swift): a sidebar with Home, Dictionary and
+/// Settings, and the page for the one chosen. Built in code; pages are
+/// rebuilt whole on navigation, and the whole window on a light/dark change.
+/// The pages live in HomePage.cs, DictionaryPage.cs and SettingsPages.cs.
 /// </summary>
-sealed class DashboardWindow : Window
+sealed partial class DashboardWindow : Window
 {
-    const int ChartWeeks = 26;
-    const double Cell = 18, Tile = 14, AxisWidth = 30, MonthHeight = 16;
-
     readonly App _app;
-    readonly ContentControl _page = new();
-    readonly StackPanel _updateArea = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-    readonly Button _dashboardTab, _settingsTab;
-    bool _showingSettings;
-    /// <summary>Parts of the Settings page that follow the engine's state while it is open.</summary>
-    ContentControl? _modelsHost;
-    TextBlock? _finalPassDetail;
+    readonly bool _snapshot;
+    Border? _pageHost, _footerHost, _navHost;
+    bool _scrolls = true;
+    AppSection _shownSection;
+    SettingsGroup _shownGroup;
 
-    public DashboardWindow(App app)
+    public AppSection Section { get; set; } = AppSection.Home;
+    public SettingsGroup Group { get; set; } = SettingsGroup.General;
+
+    /// <summary>Index into <c>Stats.ChartDays()</c>'s calendar (Mac model.dashboard.hovered); drawn as hovered.</summary>
+    internal int? HoveredDay;
+    /// <summary>0..29 in the last 30 days.</summary>
+    internal int? HoveredBar;
+    /// <summary>Draws the "recording a shortcut" state.</summary>
+    internal bool RecordingShortcut;
+    internal ApiKeys.Provider? EditingKey;
+    internal readonly Dictionary<ApiKeys.Provider, (bool Error, string Text)> KeyStatus = new();
+
+    public DashboardWindow(App app) : this(app, snapshot: false)
+    {
+        Content = BuildShell(scrolls: true);
+    }
+
+    /// <summary>snapshot: no event subscriptions, never shown; the caller builds the content with <see cref="BuildShell"/>.</summary>
+    internal DashboardWindow(App app, bool snapshot)
     {
         _app = app;
+        _snapshot = snapshot;
+        Section = app.LastSection;
+        Group = app.LastGroup;
         Title = "talkflow";
-        Ui.Style(this, 600, 700);
+        Ui.Style(this, Ui.WindowWidth, Ui.WindowHeight);
+        ResizeMode = ResizeMode.CanResize;
+        MinWidth = Ui.WindowMinWidth;
+        MinHeight = Ui.WindowMinHeight;
+        if (snapshot) return;
 
-        var header = new Grid { Margin = new Thickness(0, 0, 0, 20) };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        brand.Children.Add(new Image { Source = Ui.AppIcon, Width = 40, Height = 40, Margin = new Thickness(0, 0, 12, 0) });
-        var name = Ui.Numeral("talkflow", 28);
-        name.VerticalAlignment = VerticalAlignment.Center;
-        brand.Children.Add(name);
-        header.Children.Add(brand);
-
-        _dashboardTab = Ui.Button("Dashboard", () => ShowPage(false));
-        _settingsTab = Ui.Button("Settings", () => ShowPage(true));
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
-        tabs.Children.Add(_dashboardTab);
-        _settingsTab.Margin = new Thickness(4, 0, 0, 0);
-        tabs.Children.Add(_settingsTab);
-        var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        right.Children.Add(_updateArea);
-        right.Children.Add(tabs);
-        Grid.SetColumn(right, 2);
-        header.Children.Add(right);
-
-        var root = new DockPanel { Margin = new Thickness(28, 24, 28, 20) };
-        DockPanel.SetDock(header, Dock.Top);
-        root.Children.Add(header);
-        root.Children.Add(_page);
-        Content = root;
-
-        _app.Updater.Changed += OnUpdaterChanged;
-        _app.EngineChanged += OnEngineChanged;
+        _app.Updater.Changed += OnChanged;
+        _app.EngineChanged += OnChanged;
+        Ui.LookChanged += OnLookChanged;
+        Activated += OnActivated;
+        PreviewKeyDown += OnPreviewKeyDown;
         Closed += (_, _) =>
         {
-            _app.Updater.Changed -= OnUpdaterChanged;
-            _app.EngineChanged -= OnEngineChanged;
+            _app.Updater.Changed -= OnChanged;
+            _app.EngineChanged -= OnChanged;
+            Ui.LookChanged -= OnLookChanged;
+            _app.CancelHotkeyRecording();
         };
-        RenderUpdate();
     }
 
-    void OnEngineChanged() => Dispatcher.BeginInvoke(() =>
+    // MARK: - Events
+
+    void OnChanged() => Dispatcher.BeginInvoke(() =>
     {
-        if (!_showingSettings) return;
-        if (_modelsHost is not null) _modelsHost.Content = ModelsInUse();
-        if (_finalPassDetail is { } detail)
-        {
-            detail.Text = _app.FinalPassStatus;
-            detail.Visibility = detail.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        }
+        // A text field with the keyboard keeps its text: only the sidebar footer follows.
+        if (FocusManager.GetFocusedElement(this) is TextBox or PasswordBox) RebuildFooter();
+        else RebuildShell(_scrolls);
     });
 
-    void OnUpdaterChanged() => Dispatcher.BeginInvoke(RenderUpdate);
+    /// <summary>Rebuilds the sidebar and the page after a state change (the engine, the updater, setup); the scroll position stays.</summary>
+    internal void Refresh() => OnChanged();
 
-    public void ShowPage(bool settings)
+    void RebuildShell(bool scrolls)
     {
-        _showingSettings = settings;
-        foreach (var (tab, selected) in new[] { (_dashboardTab, !settings), (_settingsTab, settings) })
-        {
-            tab.Background = selected ? Ui.Ink : Brushes.Transparent;
-            tab.Foreground = selected ? Ui.Paper : Ui.Ink;
-        }
+        double offset = PageOffset();
+        Content = BuildShell(scrolls);
+        RestoreOffset(offset);
+    }
+
+    double PageOffset() => _pageHost?.Child is ScrollViewer viewer ? viewer.VerticalOffset : 0;
+
+    void RestoreOffset(double offset)
+    {
+        if (offset <= 0 || _pageHost?.Child is not ScrollViewer viewer) return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => viewer.ScrollToVerticalOffset(offset));
+    }
+
+    void OnLookChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        Background = Ui.Window;
+        Foreground = Ui.Ink;
+        RebuildShell(true);
+        Ui.ApplyTitleBar(this);
+    });
+
+    void OnActivated(object? sender, EventArgs e)
+    {
+        _app.RefreshSetupNeeded();
+        // Only Home shows numbers that may have changed; the other pages are left as they are.
+        if (Section != AppSection.Home) return;
         _app.Stats.Reload();
-        _modelsHost = null;
-        _finalPassDetail = null;
-        _page.Content = settings ? BuildSettings() : BuildDashboard();
+        RebuildPage();
     }
 
-    // MARK: - Update status
-
-    void RenderUpdate()
+    void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        _updateArea.Children.Clear();
-        var version = Ui.Text(Updater.DisplayVersion, 11, Ui.Graphite, wrap: false);
-        if (Updater.IsDevelopmentBuild) version.ToolTip = "A test build, not a release. Any release counts as newer.";
-        version.Margin = new Thickness(0, 0, 8, 0);
-        version.VerticalAlignment = VerticalAlignment.Center;
-        var updater = _app.Updater;
-        switch (updater.State)
+        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        AppSection? target = e.Key switch
         {
-            case Updater.Phase.Checking:
-                _updateArea.Children.Add(version);
-                _updateArea.Children.Add(Ui.Text("Checking...", 11, Ui.Graphite, wrap: false));
-                break;
-            case Updater.Phase.Available when updater.Available is { } release:
-                var button = Ui.Button($"Update to {release.Version}", _app.InstallUpdate, primary: true);
-                button.ToolTip = $"Downloads {release.Version}, installs it and restarts talkflow. Your settings and stats stay.";
-                _updateArea.Children.Add(button);
-                break;
-            case Updater.Phase.Downloading:
-                _updateArea.Children.Add(Ui.Text("Downloading update...", 11, Ui.Graphite, wrap: false));
-                break;
-            case Updater.Phase.Installing:
-                _updateArea.Children.Add(Ui.Text("Installing...", 11, Ui.Graphite, wrap: false));
-                break;
-            case Updater.Phase.Failed:
-                var error = Ui.Text(updater.Error ?? "Update check failed", 11, Ui.Bad, wrap: false);
-                error.MaxWidth = 220;
-                error.TextTrimming = TextTrimming.CharacterEllipsis;
-                error.ToolTip = updater.Error;
-                error.Margin = new Thickness(0, 0, 8, 0);
-                _updateArea.Children.Add(error);
-                _updateArea.Children.Add(Link("Retry", () => _ = updater.Check()));
-                break;
-            default:
-                _updateArea.Children.Add(version);
-                var check = Link(updater.State == Updater.Phase.UpToDate ? updater.UpToDateText : "Check for updates", () => _ = updater.Check());
-                check.ToolTip = "Check again";
-                _updateArea.Children.Add(check);
-                break;
-        }
-    }
-
-    static TextBlock Link(string text, Action onClick)
-    {
-        var link = Ui.Text(text, 11, Ui.Ink, wrap: false);
-        link.TextDecorations = TextDecorations.Underline;
-        link.Cursor = Cursors.Hand;
-        link.VerticalAlignment = VerticalAlignment.Center;
-        link.MouseLeftButtonUp += (_, _) => onClick();
-        return link;
-    }
-
-    // MARK: - Dashboard
-
-    UIElement BuildDashboard()
-    {
-        var s = _app.Stats.Take();
-        var panel = new StackPanel();
-
-        panel.Children.Add(Ui.Text("Total words dictated", 13, Ui.Graphite));
-        panel.Children.Add(Ui.Numeral(s.TotalWords.ToString("N0", CultureInfo.CurrentCulture), 64));
-        var pages = Ui.Text($"about {(s.TotalWords / 500).ToString("N0", CultureInfo.CurrentCulture)} pages", 12, Ui.Graphite);
-        pages.Margin = new Thickness(0, 0, 0, 20);
-        panel.Children.Add(pages);
-
-        var tiles = new (string Label, List<(string Value, string Unit)> Parts)[]
-        {
-            ("Words today", new() { (s.TodayWords.ToString("N0", CultureInfo.CurrentCulture), "") }),
-            ("Speed", new() { (s.AverageWpm.ToString(CultureInfo.CurrentCulture), "wpm") }),
-            ("Day streak", new() { (s.DayStreak.ToString(CultureInfo.CurrentCulture), s.DayStreak == 1 ? "day" : "days") }),
-            ("Time saved", StatsStore.TimeSavedParts(s.EstimatedMinutesSaved)),
-            ("Dictations", new() { (s.TotalSessions.ToString("N0", CultureInfo.CurrentCulture), "") }),
+            Key.D1 or Key.NumPad1 => AppSection.Home,
+            Key.D2 or Key.NumPad2 => AppSection.Dictionary,
+            Key.D3 or Key.NumPad3 or Key.OemComma => AppSection.Settings,
+            _ => null,
         };
-        var grid = new UniformGrid { Columns = 3 };
-        foreach (var tile in tiles)
-        {
-            var cell = new StackPanel();
-            cell.Children.Add(Ui.Text(tile.Label, 12, Ui.Graphite));
-            var value = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-            foreach (var part in tile.Parts)
-            {
-                value.Children.Add(Ui.Numeral(part.Value, 28));
-                if (part.Unit.Length > 0)
-                {
-                    var unit = Ui.Text(part.Unit, 12, Ui.Graphite, wrap: false);
-                    unit.VerticalAlignment = VerticalAlignment.Bottom;
-                    unit.Margin = new Thickness(4, 0, 6, 6);
-                    value.Children.Add(unit);
-                }
-            }
-            cell.Children.Add(value);
-            grid.Children.Add(new Border { BorderBrush = Ui.Line, BorderThickness = new Thickness(0.5), Padding = new Thickness(16), Child = cell });
-        }
-        panel.Children.Add(Ui.Card(grid, new Thickness(0)));
-
-        var chartHeader = new DockPanel { Margin = new Thickness(0, 22, 0, 8) };
-        var chartHost = new ContentControl();
-        var days = _app.Stats.RecentDays(ChartDays());
-        void RefreshChart(string style)
-        {
-            _app.Settings.DashboardChart = style;
-            chartHost.Content = style == "Weekly bars" ? WeeklyBars(days) : ContributionGrid(days);
-        }
-        var chartChoice = Ui.CapsuleMenu(new[] { "Grid", "Weekly bars" }, _app.Settings.DashboardChart, RefreshChart);
-        DockPanel.SetDock(chartChoice, Dock.Right);
-        chartHeader.Children.Add(chartChoice);
-        chartHeader.Children.Add(Ui.Text($"Last {ChartWeeks} weeks", 12, Ui.Graphite));
-        panel.Children.Add(chartHeader);
-
-        RefreshChart(_app.Settings.DashboardChart);
-        panel.Children.Add(chartHost);
-
-        var hint = Ui.Text($"Hold {_app.Hotkey.Spec.Describe()} to dictate.", 12, Ui.Graphite);
-        hint.Margin = new Thickness(0, 18, 0, 0);
-        panel.Children.Add(hint);
-        return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        if (target is not { } section) return;
+        Go(section);
+        e.Handled = true;
     }
 
-    /// <summary>Enough days to fill the columns, the last one running up to today.</summary>
-    static int ChartDays()
+    // MARK: - Navigation
+
+    /// <summary>Shows a section (and a Settings page); the page column is rebuilt.</summary>
+    public void Go(AppSection section, SettingsGroup? group = null)
     {
-        int sinceWeekStart = ((int)DateTime.Now.DayOfWeek - (int)CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek + 7) % 7;
-        return (ChartWeeks - 1) * 7 + sinceWeekStart + 1;
-    }
-
-    static double Shade(long words, long peak) => words == 0 ? 0.06 : 0.2 + 0.8 * Math.Min(1, (double)words / peak);
-
-    static string Plural(long n) => n == 1 ? "word" : "words";
-
-    UIElement ContributionGrid(List<(DateTime Date, long Words)> days)
-    {
-        long peak = Math.Max(days.Count == 0 ? 0 : days.Max(d => d.Words), 1);
-        int weeks = (days.Count + 6) / 7;
-        var canvas = new Canvas { Width = AxisWidth + weeks * Cell, Height = MonthHeight + 7 * Cell, HorizontalAlignment = HorizontalAlignment.Left };
-        string? lastMonth = null;
-        for (int w = 0; w < weeks; w++)
+        bool moved = section != Section || group is { } g && g != Group;
+        if (moved && RecordingShortcut)
         {
-            var month = days[w * 7].Date.ToString("MMM", CultureInfo.CurrentCulture);
-            if (month != lastMonth && w < weeks - 1)
-            {
-                var label = Ui.Text(month, 10, Ui.Graphite, wrap: false);
-                Canvas.SetLeft(label, AxisWidth + w * Cell + 2);
-                canvas.Children.Add(label);
-                lastMonth = month;
-            }
+            _app.CancelHotkeyRecording();
+            RecordingShortcut = false;
         }
-        for (int row = 1; row < 7; row += 2)
-        {
-            var label = Ui.Text(days.Count > row ? days[row].Date.ToString("ddd", CultureInfo.CurrentCulture) : "", 10, Ui.Graphite, wrap: false);
-            Canvas.SetTop(label, MonthHeight + row * Cell + 1);
-            canvas.Children.Add(label);
-        }
-        for (int i = 0; i < days.Count; i++)
-        {
-            var day = days[i];
-            bool today = day.Date.Date == DateTime.Now.Date;
-            var rect = new Rectangle
-            {
-                Width = Tile, Height = Tile, RadiusX = 3, RadiusY = 3,
-                Fill = Ui.Ink_(Shade(day.Words, peak)),
-                Stroke = today ? Ui.Ink : null,
-                StrokeThickness = 1.5,
-                ToolTip = $"{day.Date.ToString("ddd, MMM d", CultureInfo.CurrentCulture)}: {day.Words.ToString("N0", CultureInfo.CurrentCulture)} {Plural(day.Words)}",
-            };
-            Canvas.SetLeft(rect, AxisWidth + (i / 7) * Cell + 2);
-            Canvas.SetTop(rect, MonthHeight + (i % 7) * Cell + 2);
-            canvas.Children.Add(rect);
-        }
-        return canvas;
+        Section = section;
+        if (group is { } chosen) Group = chosen;
+        _app.LastSection = Section;
+        _app.LastGroup = Group;
+        _app.Stats.Reload();
+        RebuildNav();
+        RebuildPage();
     }
 
-    UIElement WeeklyBars(List<(DateTime Date, long Words)> days)
+    void RebuildPage()
     {
-        var weeks = Enumerable.Range(0, (days.Count + 6) / 7).Select(w => days.Skip(w * 7).Take(7).ToList()).ToList();
-        var totals = weeks.Select(w => w.Sum(d => d.Words)).ToList();
-        long peak = Math.Max(totals.Count == 0 ? 0 : totals.Max(), 1);
-        double plotTop = 8, plotHeight = 7 * Cell - plotTop, baseline = plotTop + plotHeight;
-        var canvas = new Canvas { Width = AxisWidth + weeks.Count * Cell, Height = MonthHeight + 7 * Cell, HorizontalAlignment = HorizontalAlignment.Left };
-        var top = new Rectangle { Width = weeks.Count * Cell, Height = 0.5, Fill = Ui.Line };
-        Canvas.SetLeft(top, AxisWidth); Canvas.SetTop(top, plotTop);
-        canvas.Children.Add(top);
-        var bottom = new Rectangle { Width = weeks.Count * Cell, Height = 1, Fill = Ui.Line };
-        Canvas.SetLeft(bottom, AxisWidth); Canvas.SetTop(bottom, baseline);
-        canvas.Children.Add(bottom);
-        var peakLabel = Ui.Text(Compact(peak), 10, Ui.Graphite, wrap: false);
-        Canvas.SetTop(peakLabel, plotTop - 7);
-        canvas.Children.Add(peakLabel);
-        var zero = Ui.Text("0", 10, Ui.Graphite, wrap: false);
-        Canvas.SetTop(zero, baseline - 8);
-        canvas.Children.Add(zero);
-        for (int i = 0; i < weeks.Count; i++)
-        {
-            double height = totals[i] == 0 ? 0 : Math.Max(2, plotHeight * totals[i] / peak);
-            var bar = new Rectangle
-            {
-                Width = Cell - 4, Height = height, RadiusX = 2, RadiusY = 2, Fill = Ui.Ink_(0.8),
-                ToolTip = $"{weeks[i][0].Date.ToString("MMM d", CultureInfo.CurrentCulture)} - {weeks[i][^1].Date.ToString("MMM d", CultureInfo.CurrentCulture)}: {totals[i].ToString("N0", CultureInfo.CurrentCulture)} words",
-            };
-            Canvas.SetLeft(bar, AxisWidth + i * Cell + 2);
-            Canvas.SetTop(bar, baseline - height);
-            canvas.Children.Add(bar);
-        }
-        return canvas;
+        if (_pageHost is null) return;
+        bool same = Section == _shownSection && Group == _shownGroup;
+        double offset = same ? PageOffset() : 0;
+        _shownSection = Section;
+        _shownGroup = Group;
+        _pageHost.Child = BuildPage(_scrolls);
+        RestoreOffset(offset);
     }
 
-    static string Compact(long n) => n >= 1000 ? (n / 1000.0).ToString("0.#", CultureInfo.CurrentCulture) + "k" : n.ToString(CultureInfo.CurrentCulture);
-
-    // MARK: - Settings
-
-    UIElement BuildSettings()
+    void RebuildNav()
     {
-        var settings = _app.Settings;
-        var panel = new StackPanel { Margin = new Thickness(0, 4, 8, 4) };
-
-        // Writing style
-        var styles = new StackPanel { Orientation = Orientation.Horizontal };
-        TextBlock? styleDetail = null;
-        var styleButtons = new List<(Button Button, WritingStyle Style)>();
-        foreach (var style in WritingStyles.All)
-        {
-            var button = Ui.Button(style.Title(), () => { });
-            button.Margin = new Thickness(4, 0, 0, 0);
-            styleButtons.Add((button, style));
-            styles.Children.Add(button);
-        }
-        void PaintStyles()
-        {
-            foreach (var (button, style) in styleButtons)
-            {
-                bool on = settings.WritingStyle == style;
-                button.Background = on ? Ui.Ink : Brushes.Transparent;
-                button.Foreground = on ? Ui.Paper : Ui.Ink;
-            }
-            if (styleDetail is not null)
-            {
-                styleDetail.Text = settings.WritingStyle.Detail();
-                styleDetail.Visibility = Visibility.Visible;
-            }
-        }
-        foreach (var (button, style) in styleButtons)
-            button.Click += (_, _) => { settings.WritingStyle = style; PaintStyles(); _app.Tray.Refresh(); };
-        panel.Children.Add(Ui.Row("Writing style", "", styles, out styleDetail));
-        PaintStyles();
-
-        // Shortcut
-        panel.Children.Add(ShortcutRow());
-
-        // Models in use
-        _modelsHost = new ContentControl { Content = ModelsInUse() };
-        panel.Children.Add(_modelsHost);
-
-        panel.Children.Add(Ui.Row("Type while speaking",
-            "Words appear as you speak.",
-            Ui.Switch(settings.TypeWhileSpeaking, on => settings.TypeWhileSpeaking = on)));
-        panel.Children.Add(Ui.Row("Accurate final pass",
-            _app.FinalPassStatus,
-            Ui.Switch(settings.AccurateFinalPass, on =>
-            {
-                settings.AccurateFinalPass = on;
-                if (on) _app.StartFinalPass();
-                OnEngineChanged();
-            }), out _finalPassDetail));
-        panel.Children.Add(Ui.Row("Start with Windows",
-            "",
-            Ui.Switch(StartupEntry.IsEnabled, StartupEntry.Set)));
-
-        panel.Children.Add(ApiKeysSection());
-        panel.Children.Add(LearnedWords());
-
-        var openFolder = Ui.Button("Open folder", () =>
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Paths.DataDir}\"") { UseShellExecute = true }));
-        panel.Children.Add(Ui.Row("Your data",
-            "Kept if you uninstall.",
-            openFolder));
-
-        panel.Children.Add(Ui.Row("Report a problem",
-            "Saves a zip to your Desktop. Never includes what you said.",
-            Ui.Button("Save diagnostics", _app.ReportProblem)));
-
-        var uninstall = Ui.Button("Uninstall...", ConfirmUninstall);
-        panel.Children.Add(Ui.Row("Uninstall talkflow",
-            "Your data stays.",
-            uninstall));
-
-        return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        if (_navHost is not null) _navHost.Child = BuildNav();
     }
 
-    FrameworkElement ShortcutRow()
+    void RebuildFooter()
     {
-        var current = Ui.Text(_app.Hotkey.Spec.Describe(), 12, Ui.Ink, FontWeights.SemiBold, wrap: false);
-        current.VerticalAlignment = VerticalAlignment.Center;
-        current.Margin = new Thickness(0, 0, 8, 0);
-        var presets = new ComboBox { FontSize = 12, Width = 120 };
-        foreach (var preset in HotkeySpec.Presets) presets.Items.Add(preset.Name);
-        presets.SelectedIndex = Array.FindIndex(HotkeySpec.Presets, p => p.Spec.Equals(_app.Hotkey.Spec));
-        presets.SelectionChanged += (_, _) =>
+        if (_footerHost is not null) _footerHost.Child = BuildFooter();
+    }
+
+    FrameworkElement BuildPage(bool scrolls) => Section switch
+    {
+        AppSection.Dictionary => BuildDictionary(scrolls),
+        AppSection.Settings => BuildSettings(scrolls),
+        _ => BuildHome(scrolls),
+    };
+
+    // MARK: - Shell (AppShell.swift)
+
+    /// <summary>A new tree for the window's content, not attached to anything.</summary>
+    internal FrameworkElement BuildShell(bool scrolls)
+    {
+        _scrolls = scrolls;
+        _shownSection = Section;
+        _shownGroup = Group;
+        _pageHost = new Border { Child = BuildPage(scrolls) };
+        _navHost = new Border { Child = BuildNav(), Margin = new Thickness(0, 22, 0, 0) };
+        _footerHost = new Border { Child = BuildFooter(), Margin = new Thickness(8, 0, 8, 0) };
+
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 8, 0) };
+        brand.Children.Add(Ui.AppLogo(26));
+        var name = Ui.Numeral("talkflow", 24);
+        name.Margin = new Thickness(10, 0, 0, 0);
+        name.VerticalAlignment = VerticalAlignment.Center;
+        brand.Children.Add(name);
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(brand, Dock.Top);
+        dock.Children.Add(brand);
+        DockPanel.SetDock(_navHost, Dock.Top);
+        dock.Children.Add(_navHost);
+        DockPanel.SetDock(_footerHost, Dock.Bottom);
+        dock.Children.Add(_footerHost);
+        var sidebar = new Border { Background = Ui.Sidebar, Padding = new Thickness(14, 22, 14, 18), Child = dock };
+
+        var grid = new Grid { Background = Ui.Window };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Ui.SidebarWidth) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.Children.Add(sidebar);
+        var edge = new Border { Background = Ui.Edge };
+        Grid.SetColumn(edge, 1);
+        grid.Children.Add(edge);
+        Grid.SetColumn(_pageHost, 2);
+        grid.Children.Add(_pageHost);
+        return grid;
+    }
+
+    FrameworkElement BuildNav()
+    {
+        var nav = new StackPanel();
+        foreach (var (section, glyph, title, shortcut) in new[]
         {
-            if (presets.SelectedIndex < 0) return;
-            _app.SetHotkey(HotkeySpec.Presets[presets.SelectedIndex].Spec);
-            current.Text = _app.Hotkey.Spec.Describe();
-        };
-        Button? record = null;
-        record = Ui.Button("Record...", () =>
-        {
-            record!.Content = "Press keys...";
-            _app.RecordHotkey(spec =>
-            {
-                record.Content = "Record...";
-                if (spec is not null)
-                {
-                    _app.SetHotkey(spec);
-                    current.Text = spec.Describe();
-                    presets.SelectedIndex = Array.FindIndex(HotkeySpec.Presets, p => p.Spec.Equals(spec));
-                }
-            });
-        });
-        record.Margin = new Thickness(6, 0, 0, 0);
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-        controls.Children.Add(current);
-        controls.Children.Add(presets);
-        controls.Children.Add(record);
-        return Ui.Row("Shortcut", "", controls);
+            (AppSection.Home, "\uE80F", "Home", "Ctrl+1"),
+            (AppSection.Dictionary, "\uE82D", "Dictionary", "Ctrl+2"),
+            (AppSection.Settings, "\uE713", "Settings", "Ctrl+3"),
+        })
+            nav.Children.Add(NavItem(section, glyph, title, shortcut));
+        return nav;
     }
 
-    FrameworkElement ModelsInUse()
+    FrameworkElement NavItem(AppSection section, string glyph, string title, string shortcut)
     {
-        var settings = _app.Settings;
-        string local = _app.FinalPassUsable && settings.AccurateFinalPass ? "large-v3-turbo" : "small.en";
-        string final = settings.UseOpenAITranscription && ApiKeys.Has(ApiKeys.Provider.OpenAI) ? $"OpenAI {CloudTranscriber.Model}" : local;
-        string punctuation = settings.UseClaudePunctuation && ApiKeys.Has(ApiKeys.Provider.Anthropic)
-            ? SettingsStore.ClaudeModels.First(m => m.Id == settings.ClaudeModel).Title
-            : "Built-in";
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        var rows = new[] { ("Live caption", _app.LivePreviews ? "small.en" : "Off (this PC is too slow for it)"), ("Final text", final), ("Punctuation", punctuation) };
-        for (int i = 0; i < rows.Length; i++)
-        {
-            grid.RowDefinitions.Add(new RowDefinition());
-            var role = Ui.Text(rows[i].Item1, 12, Ui.Graphite);
-            var model = Ui.Text(rows[i].Item2, 12, Ui.Ink, FontWeights.SemiBold);
-            Grid.SetRow(role, i);
-            Grid.SetRow(model, i);
-            Grid.SetColumn(model, 1);
-            grid.Children.Add(role);
-            grid.Children.Add(model);
-        }
-        var stack = new StackPanel();
-        var title = Ui.Title("Models");
-        title.Margin = new Thickness(0, 0, 0, 6);
-        stack.Children.Add(title);
-        stack.Children.Add(grid);
-        var card = Ui.Card(stack);
-        card.Margin = new Thickness(0, 0, 0, 18);
-        return card;
-    }
-
-    FrameworkElement ApiKeysSection()
-    {
-        var settings = _app.Settings;
-        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
-        panel.Children.Add(Ui.Title("Your own API keys"));
-        var intro = Ui.Detail("Optional. Billed to your account.");
-        intro.Margin = new Thickness(0, 4, 0, 12);
-        panel.Children.Add(intro);
-
-        panel.Children.Add(KeyRow(ApiKeys.Provider.OpenAI, "sk-..."));
-        panel.Children.Add(Ui.Row("Use OpenAI for transcription",
-            "",
-            Gate(Ui.Switch(settings.UseOpenAITranscription, on => settings.UseOpenAITranscription = on), ApiKeys.Provider.OpenAI)));
-        panel.Children.Add(KeyRow(ApiKeys.Provider.Anthropic, "sk-ant-..."));
-        panel.Children.Add(Ui.Row("Use Claude for punctuation",
-            "Never changes your words.",
-            Gate(Ui.Switch(settings.UseClaudePunctuation, on => settings.UseClaudePunctuation = on), ApiKeys.Provider.Anthropic)));
-        var models = new ComboBox { FontSize = 12, Width = 200 };
-        foreach (var model in SettingsStore.ClaudeModels) models.Items.Add(model.Title);
-        models.SelectedIndex = Array.FindIndex(SettingsStore.ClaudeModels, m => m.Id == settings.ClaudeModel);
-        models.SelectionChanged += (_, _) => { if (models.SelectedIndex >= 0) settings.ClaudeModel = SettingsStore.ClaudeModels[models.SelectedIndex].Id; };
-        panel.Children.Add(Ui.Row("Claude model", "", Gate(models, ApiKeys.Provider.Anthropic)));
-        return panel;
-    }
-
-    static UIElement Gate(Control control, ApiKeys.Provider provider)
-    {
-        control.IsEnabled = ApiKeys.Has(provider);
-        return control;
-    }
-
-    FrameworkElement KeyRow(ApiKeys.Provider provider, string placeholder)
-    {
-        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
-        var row = new DockPanel();
-        var label = Ui.Text(ApiKeys.Name(provider), 12, Ui.Ink, FontWeights.SemiBold, wrap: false);
-        label.Width = 80;
+        bool selected = Section == section;
+        var foreground = selected ? Ui.Window : Ui.Ink;
+        var icon = Ui.Glyph(glyph, 15, foreground);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var box = new Grid { Width = 18, Height = 18, Children = { icon } };
+        var label = Ui.Text(title, 14, foreground, selected ? FontWeights.Medium : FontWeights.Normal, wrap: false);
+        label.Margin = new Thickness(10, 0, 0, 0);
         label.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(label, Dock.Left);
-        row.Children.Add(label);
-        var status = Ui.Text("", 11, Ui.Graphite);
-        status.Margin = new Thickness(80, 4, 0, 0);
-
-        var field = Ui.SecretField();
-        field.ToolTip = ApiKeys.Has(provider) ? "Saved" : placeholder;
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 0) };
-        Button? use = null;
-        use = Ui.Button("Use key", async () =>
+        var button = new Button
         {
-            var draft = field.Password.Trim();
-            if (draft.Length == 0) return;
-            use!.IsEnabled = false;
-            use.Content = "Checking...";
-            var error = provider == ApiKeys.Provider.OpenAI ? await CloudTranscriber.Validate(draft) : await ClaudePolish.Validate(draft);
-            use.Content = "Use key";
-            use.IsEnabled = true;
-            if (error is not null)
-            {
-                status.Text = error;
-                status.Foreground = Ui.Bad;
-                return;
-            }
-            if (!ApiKeys.Save(provider, draft))
-            {
-                status.Text = "Could not save the key to Credential Manager";
-                status.Foreground = Ui.Bad;
-                return;
-            }
-            field.Clear();
-            if (provider == ApiKeys.Provider.OpenAI) _app.Settings.UseOpenAITranscription = true;
-            else _app.Settings.UseClaudePunctuation = true;
-            ShowPage(true);
-        });
-        buttons.Children.Add(use);
-        if (ApiKeys.Has(provider))
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { box, label } },
+            MinHeight = 44,
+            Padding = new Thickness(12, 0, 12, 0),
+            Background = selected ? Ui.Ink : Brushes.Transparent,
+            Foreground = foreground,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Template = NavTemplate(),
+            ToolTip = $"{title} ({shortcut})",
+            Margin = new Thickness(0, 0, 0, 4),
+        };
+        if (!selected)
         {
-            var remove = Ui.Button("Remove", () =>
-            {
-                ApiKeys.Remove(provider);
-                if (provider == ApiKeys.Provider.OpenAI) _app.Settings.UseOpenAITranscription = false;
-                else _app.Settings.UseClaudePunctuation = false;
-                ShowPage(true);
-            });
-            remove.Margin = new Thickness(4, 0, 0, 0);
-            buttons.Children.Add(remove);
-            status.Text = "Saved.";
+            button.MouseEnter += (_, _) => button.Background = Ui.Ink_(0.06);
+            button.MouseLeave += (_, _) => button.Background = Brushes.Transparent;
         }
-        DockPanel.SetDock(buttons, Dock.Right);
-        row.Children.Add(buttons);
-        row.Children.Add(field);
-        stack.Children.Add(row);
-        stack.Children.Add(status);
+        button.Click += (_, _) => Go(section);
+        return button;
+    }
+
+    static ControlTemplate NavTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+        content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(content);
+        template.VisualTree = border;
+        return template;
+    }
+
+    // MARK: - Sidebar footer (AppShell.swift:186-237)
+
+    FrameworkElement BuildFooter()
+    {
+        var footer = new StackPanel();
+        var updater = _app.Updater;
+
+        var mode = new StackPanel { Orientation = Orientation.Horizontal };
+        mode.Children.Add(Ui.Glyph(Ui.Dark ? "\uE706" : "\uE708", 14, Ui.Ink));
+        var modeText = Ui.Text(Ui.Dark ? "Light mode" : "Dark mode", 14, Ui.Ink, wrap: false);
+        modeText.Margin = new Thickness(6, 0, 0, 0);
+        mode.Children.Add(modeText);
+        var look = Ui.SecondaryButton(mode, () =>
+        {
+            _app.Settings.WindowLook = Ui.Dark ? WindowLook.Light : WindowLook.Dark;
+            Ui.ApplyLook(_app.Settings.WindowLook);
+        });
+        look.ToolTip = Ui.Dark ? "Show talkflow in light mode" : "Show talkflow in dark mode";
+        look.Margin = new Thickness(0, 0, 0, 6);
+        footer.Children.Add(look);
+
+        string? status = updater.State switch
+        {
+            Updater.Phase.UpToDate => "Up to date.",
+            Updater.Phase.Available => "An update is available.",
+            Updater.Phase.Downloading => "Downloading update...",
+            Updater.Phase.Installing => "Installing...",
+            Updater.Phase.Failed => updater.Error,
+            _ => null,
+        };
+        FrameworkElement? button = updater.State switch
+        {
+            Updater.Phase.Idle or Updater.Phase.UpToDate => Ui.SecondaryButton("Check for updates", () => _ = updater.Check()),
+            Updater.Phase.Checking => Disabled(Ui.SecondaryButton("Checking...", () => { })),
+            Updater.Phase.Available when updater.Available is { } release => UpdateButton(release),
+            Updater.Phase.Failed => Ui.SecondaryButton("Retry", () => _ = updater.Check()),
+            _ => null,
+        };
+        var items = new List<UIElement>();
+        if (status is not null)
+            items.Add(Ui.Text(status, 12, updater.State == Updater.Phase.Failed ? Ui.Warn : Ui.Muted));
+        if (button is not null) items.Add(button);
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items[i] is FrameworkElement fe) fe.Margin = new Thickness(0, 8, 0, 0);
+            footer.Children.Add(items[i]);
+        }
+        return footer;
+    }
+
+    static Button Disabled(Button button)
+    {
+        button.IsEnabled = false;
+        return button;
+    }
+
+    /// <summary>The one Update button: sidebar, Home banner and Settings > About (AppStyle.swift:504-521).</summary>
+    Button UpdateButton(Updates.Release release)
+    {
+        var button = Ui.PrimaryButton($"Update to {release.Version}", _app.InstallUpdate);
+        button.ToolTip = $"Downloads {release.Version}, installs it and restarts talkflow. Your settings and stats stay.";
+        return button;
+    }
+
+    // MARK: - Small layout helpers shared by the pages
+
+    /// <summary>Children one under another, <paramref name="gap"/> apart.</summary>
+    static StackPanel VStack(double gap, params UIElement?[] children)
+    {
+        var stack = new StackPanel();
+        foreach (var child in children)
+        {
+            if (child is null) continue;
+            if (stack.Children.Count > 0 && child is FrameworkElement fe)
+                fe.Margin = new Thickness(fe.Margin.Left, fe.Margin.Top + gap, fe.Margin.Right, fe.Margin.Bottom);
+            stack.Children.Add(child);
+        }
         return stack;
     }
 
-    FrameworkElement LearnedWords()
-    {
-        var learned = _app.Settings.LearnedWords;
-        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
-        panel.Children.Add(Ui.Title("Learned words"));
-        var detail = Ui.Detail(learned.Count == 0
-            ? "Fix a misheard word after dictating and talkflow learns it."
-            : "Click a word to remove it.");
-        detail.Margin = new Thickness(0, 4, 0, 8);
-        panel.Children.Add(detail);
-        var words = new WrapPanel();
-        foreach (var word in learned)
-        {
-            var chip = Ui.Button(word + "  x", () =>
-            {
-                _app.Settings.LearnedWords = _app.Settings.LearnedWords.Where(w => w != word).ToList();
-                ShowPage(true);
-            });
-            chip.Margin = new Thickness(0, 0, 6, 6);
-            words.Children.Add(chip);
-        }
-        panel.Children.Add(words);
-        return panel;
-    }
+    /// <summary>A page's large serif title.</summary>
+    static TextBlock PageTitle(string text) => Ui.Numeral(text, 34);
 
     void ConfirmUninstall()
     {

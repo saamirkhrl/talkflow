@@ -83,6 +83,21 @@ jobs:
           $report = Get-Content (Join-Path $env:TEMP 'talkflow-enginecheck.txt') -Raw
           Write-Host $report
           if ($report -notmatch '(?m)^version: 1\.2\.3 ') { throw "a -p:Version=1.2.3 build did not report 1.2.3" }
+      - name: UI snapshots (every page, Settings page and setup step, light and dark, at 2x)
+        shell: pwsh
+        run: |
+          $p = Start-Process vcheck/talkflow.exe -ArgumentList '--snapshots', 'ui-snapshots' -WorkingDirectory $PWD -Wait -PassThru
+          Get-Content (Join-Path $env:TEMP 'talkflow-snapshots.txt') -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "talkflow --snapshots exited with $($p.ExitCode)" }
+          $windows = (Get-ChildItem ui-snapshots -Filter '*@2x.png' | Where-Object { $_.Name -notlike 'pill-*' }).Count
+          if ($windows -ne 86) { throw "expected 86 window renders, found $windows" }
+      - name: Upload the UI snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-snapshots
+          path: ui-snapshots/
+          if-no-files-found: error
 
   engine:
     # whisper-server.exe from whisper.cpp source. x64 with MSVC, runtime CPU

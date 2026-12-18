@@ -27,6 +27,8 @@ sealed class WindowsPrefs : IInstallFlag, IFinalPassDefaultFlag
         [JsonPropertyName("installCounted")] public bool InstallCounted { get; set; }
         /// <summary>Set once FinalPassDefault has turned the accurate final pass off for this install.</summary>
         [JsonPropertyName("finalPassOptInApplied")] public bool FinalPassOptInApplied { get; set; }
+        /// <summary>Setup's Done button was pressed (null until the first launch decides it).</summary>
+        [JsonPropertyName("setupCompleted")] public bool? SetupCompleted { get; set; }
     }
 
     Data _data = new();
@@ -82,6 +84,16 @@ sealed class WindowsPrefs : IInstallFlag, IFinalPassDefaultFlag
         set
         {
             _data.FinalPassOptInApplied = value;
+            Save();
+        }
+    }
+
+    public bool? SetupCompleted
+    {
+        get => _data.SetupCompleted;
+        set
+        {
+            _data.SetupCompleted = value;
             Save();
         }
     }

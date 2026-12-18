@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Talkflow.Core;
 
 namespace Talkflow;
 
@@ -98,15 +100,26 @@ sealed record HotkeySpec(int[][] Groups)
 /// nothing talkflow does can leave a key logically held down. A non-modifier
 /// key that is part of the shortcut (Space in Ctrl + Shift + Space) is
 /// swallowed while the shortcut is held, so it is not also typed.
+///
+/// What a press means (a hold, a tap, the double tap that starts hands-free,
+/// the press that finishes it) is decided by <see cref="HandsFree"/> in Core;
+/// this class only feeds it the keys and passes its answers on, in order, on
+/// the UI thread.
 /// </summary>
 sealed class HotkeyListener : IDisposable
 {
+    /// <summary>Start recording: a hold began, or a hands-free dictation.</summary>
     public event Action? Pressed;
+    /// <summary>Stop and type: the hold was let go, or the shortcut finished a hands-free dictation.</summary>
     public event Action? Released;
-    /// <summary>Another key went down while the shortcut was held: a different shortcut, not dictation.</summary>
+    /// <summary>Another key went down while the shortcut was held (a different shortcut, not dictation), or Esc cancelled hands-free.</summary>
     public event Action? Interrupted;
+    /// <summary>Hands-free began (true) or ended (false); raised after the Pressed that started it and before the Released or Interrupted that ends it.</summary>
+    public event Action<bool>? HandsFreeChanged;
     /// <summary>Recording a new shortcut finished: the keys that were held together.</summary>
     public event Action<IReadOnlyCollection<int>>? Recorded;
+
+    const int EscapeKey = 0x1B;
 
     readonly Thread _thread;
     readonly Native.LowLevelKeyboardProc _proc;
@@ -114,10 +127,13 @@ sealed class HotkeyListener : IDisposable
     readonly Action<Action> _post;
     readonly HashSet<int> _down = new();
     readonly object _gate = new();
+    static readonly Stopwatch Clock = Stopwatch.StartNew();
+    /// <summary>Under _gate.</summary>
+    readonly HandsFree _taps = new(() => Clock.Elapsed);
+    volatile bool _doubleTap = true;
     IntPtr _hook;
     uint _threadId;
     volatile HotkeySpec _spec;
-    bool _active;
     bool _recording;
     readonly HashSet<int> _recorded = new();
 
@@ -126,6 +142,8 @@ sealed class HotkeyListener : IDisposable
         _spec = spec;
         _post = post;
         _proc = Callback;
+        // Read from a field, never from the settings file: the hook must not wait on anything.
+        _taps.DoubleTapEnabled = () => _doubleTap;
         var ready = new ManualResetEventSlim();
         _thread = new Thread(() => Run(ready)) { IsBackground = true, Name = "talkflow hotkey" };
         _thread.SetApartmentState(ApartmentState.STA);
@@ -138,17 +156,110 @@ sealed class HotkeyListener : IDisposable
     public HotkeySpec Spec
     {
         get => _spec;
-        set { lock (_gate) { _spec = value; _active = false; } }
+        set
+        {
+            IReadOnlyList<ShortcutSignal> signals;
+            lock (_gate)
+            {
+                _spec = value;
+                signals = _taps.Interrupt();
+            }
+            Post(signals);
+        }
+    }
+
+    /// <summary>Whether two quick taps start hands-free (Settings; doubleTapHandsFree). Read at every press.</summary>
+    public bool DoubleTapEnabled
+    {
+        get => _doubleTap;
+        set => _doubleTap = value;
+    }
+
+    /// <summary>A hands-free dictation is running.</summary>
+    public bool IsHandsFree
+    {
+        get { lock (_gate) return _taps.IsOn; }
+    }
+
+    /// <summary>Starts a hands-free dictation without the shortcut (the tray's Start dictation). Nothing while a hold or one is running.</summary>
+    public void StartHandsFree()
+    {
+        IReadOnlyList<ShortcutSignal> signals;
+        lock (_gate)
+        {
+            if (_recording) return;
+            signals = _taps.StartHandsFree();
+        }
+        Post(signals);
+    }
+
+    /// <summary>Finishes a hands-free dictation as if the shortcut had been pressed: its text is typed.</summary>
+    public void FinishHandsFree()
+    {
+        IReadOnlyList<ShortcutSignal> signals;
+        lock (_gate) signals = _taps.FinishHandsFree();
+        Post(signals);
+    }
+
+    /// <summary>Drops a hands-free dictation without typing anything, as Esc does (one that could not start).</summary>
+    public void CancelHandsFree()
+    {
+        IReadOnlyList<ShortcutSignal> signals;
+        lock (_gate)
+        {
+            if (!_taps.IsOn) return;
+            signals = _taps.Interrupt();
+        }
+        Post(signals);
+    }
+
+    /// <summary>
+    /// For the dictation's watchdog: when the shortcut is no longer physically
+    /// held, ends a hold whose key-up was never seen (the lock screen) exactly
+    /// as the key-up would have. Returns whether the dictation is still the
+    /// shortcut's to end: the keys are down, or hands-free is running.
+    /// </summary>
+    public bool Resync()
+    {
+        if (IsPhysicallyHeld()) return true;
+        IReadOnlyList<ShortcutSignal> signals;
+        bool engaged;
+        lock (_gate)
+        {
+            if (_recording) return false;
+            signals = _taps.Resync(false);
+            engaged = _taps.Engaged;
+        }
+        Post(signals);
+        return engaged;
     }
 
     /// <summary>Captures the next combination the user presses, instead of dictating.</summary>
     public void StartRecording()
     {
+        IReadOnlyList<ShortcutSignal> signals;
         lock (_gate)
         {
             _recording = true;
             _recorded.Clear();
-            _active = false;
+            signals = _taps.Interrupt();
+        }
+        Post(signals);
+    }
+
+    /// <summary>Hands the state machine's answers to the UI thread, in order.</summary>
+    void Post(IReadOnlyList<ShortcutSignal> signals)
+    {
+        foreach (var signal in signals)
+        {
+            switch (signal)
+            {
+                case ShortcutSignal.Start: _post(() => Pressed?.Invoke()); break;
+                case ShortcutSignal.Stop: _post(() => Released?.Invoke()); break;
+                case ShortcutSignal.Interrupt: _post(() => Interrupted?.Invoke()); break;
+                case ShortcutSignal.HandsFreeOn: _post(() => HandsFreeChanged?.Invoke(true)); break;
+                case ShortcutSignal.HandsFreeOff: _post(() => HandsFreeChanged?.Invoke(false)); break;
+            }
         }
     }
 
@@ -196,7 +307,7 @@ sealed class HotkeyListener : IDisposable
         bool isDown = message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN;
         int vk = (int)info.vkCode;
         bool swallow = false;
-        Action? fire = null;
+        var signals = new List<ShortcutSignal>();
         IReadOnlyCollection<int>? recorded = null;
 
         lock (_gate)
@@ -219,38 +330,30 @@ sealed class HotkeyListener : IDisposable
             else if (isDown)
             {
                 bool repeat = _down.Contains(vk);
-                ForgetReleasedKeys(vk);
+                signals.AddRange(ForgetReleasedKeys(vk, spec));
                 _down.Add(vk);
-                if (!_active && spec.SatisfiedBy(_down))
-                {
-                    _active = true;
-                    fire = Pressed;
-                    // Releasing Win opens Start unless another key came
-                    // between its press and release. Tell Windows now, while
-                    // Win is still down, so its key-up can pass through as is.
-                    if (_down.Contains(HotkeySpec.LWin) || _down.Contains(HotkeySpec.RWin)) MaskStartMenu();
-                }
-                else if (_active && !repeat && !spec.Contains(vk))
-                {
-                    _active = false;
-                    fire = Interrupted;
-                }
-                swallow = _active && spec.Contains(vk) && !spec.IsModifier(vk);
+                bool satisfied = spec.SatisfiedBy(_down);
+                var now = _taps.KeyDown(satisfied, spec.Contains(vk), repeat, vk == EscapeKey);
+                signals.AddRange(now);
+                // Releasing Win opens Start unless another key came between
+                // its press and release. Tell Windows now, while Win is still
+                // down, so its key-up can pass through as is: for a press that
+                // starts a dictation, and for the one that finishes hands-free.
+                if (satisfied && (now.Contains(ShortcutSignal.Start) || now.Contains(ShortcutSignal.Stop))
+                    && (_down.Contains(HotkeySpec.LWin) || _down.Contains(HotkeySpec.RWin)))
+                    MaskStartMenu();
+                swallow = _taps.OwnsKeys && spec.Contains(vk) && !spec.IsModifier(vk);
             }
             else
             {
-                bool wasActive = _active;
+                bool owned = _taps.OwnsKeys;
                 _down.Remove(vk);
-                if (_active && !spec.SatisfiedBy(_down))
-                {
-                    _active = false;
-                    fire = Released;
-                }
-                swallow = wasActive && spec.Contains(vk) && !spec.IsModifier(vk);
+                signals.AddRange(_taps.KeyUp(spec.SatisfiedBy(_down)));
+                swallow = owned && spec.Contains(vk) && !spec.IsModifier(vk);
             }
         }
 
-        if (fire is not null) _post(fire);
+        Post(signals);
         if (recorded is not null) _post(() => Recorded?.Invoke(recorded));
         return swallow ? (IntPtr)1 : Native.CallNextHookEx(_hook, nCode, wParam, lParam);
     }
@@ -259,11 +362,12 @@ sealed class HotkeyListener : IDisposable
     /// A key-up the hook never saw (Win+L locks the screen before Win comes
     /// up; a UAC prompt takes the keyboard) would leave that key in the set
     /// forever, and Ctrl alone would then start a dictation. Before each
-    /// key-down, keys Windows no longer reports as down are dropped.
+    /// key-down, keys Windows no longer reports as down are dropped; a hold
+    /// they were part of ends as if they had come up. Under _gate.
     /// </summary>
-    void ForgetReleasedKeys(int pressing)
+    IReadOnlyList<ShortcutSignal> ForgetReleasedKeys(int pressing, HotkeySpec spec)
     {
-        if (_down.Count == 0) return;
+        if (_down.Count == 0) return Array.Empty<ShortcutSignal>();
         foreach (var vk in _down.ToArray())
         {
             if (vk != pressing && (Native.GetAsyncKeyState(vk) & 0x8000) == 0)
@@ -274,11 +378,7 @@ sealed class HotkeyListener : IDisposable
                 ThreadPool.QueueUserWorkItem(_ => Log.Write($"shortcut: {name} was released without the hook seeing it; forgot it"));
             }
         }
-        if (_active && !_spec.SatisfiedBy(_down))
-        {
-            _active = false;
-            _post(() => Released?.Invoke());
-        }
+        return _taps.Resync(spec.SatisfiedBy(_down));
     }
 
     /// <summary>

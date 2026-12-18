@@ -36,7 +36,7 @@ namespace Talkflow;
 /// hands-free mode. See DevicePolicy.KeepOpenMs for the privacy cost: Windows
 /// shows the microphone as in use for as long as it is open.
 /// </summary>
-sealed class Recorder
+sealed class Recorder : IHoldAudio
 {
     public const int SampleRate = 16000;
     /// <summary>A device call still running this long when a hold starts is taken as stuck.</summary>
@@ -60,9 +60,10 @@ sealed class Recorder
     /// <summary>
     /// What one hold captured. Buffers is 0 when the device sent nothing at
     /// all. Wav has the near-silence of a cold start cut from its front;
-    /// Seconds is the audio before that cut, and Sound describes it.
+    /// Seconds is the audio before that cut, and Sound describes it. Samples
+    /// is all of it, uncut, indexed as during the hold (HoldSession's offsets).
     /// </summary>
-    public sealed record Capture(byte[] Wav, int Buffers, float Peak, string? Device, double Seconds, SpeechGate.Analysis Sound, double FirstAudioMs);
+    public sealed record Capture(byte[] Wav, int Buffers, float Peak, string? Device, double Seconds, SpeechGate.Analysis Sound, double FirstAudioMs, short[] Samples);
 
     /// <summary>Each buffer's level, roughly 0..1, on a background thread.</summary>
     public event Action<float>? Level;
@@ -162,30 +163,32 @@ sealed class Recorder
         Level?.Invoke(level);
     }
 
-    public double DurationSeconds
+    /// <summary>How many samples this hold has captured so far.</summary>
+    public int SampleCount
     {
-        get { lock (_gate) return (double)_samples.Count / SampleRate; }
+        get { lock (_gate) return _samples.Count; }
     }
 
     /// <summary>
-    /// Everything captured so far, as a WAV, for a live preview. Always the
-    /// whole buffer (see StreamCommit), with a cold start's lead-in cut as in
-    /// the final one. Null while nothing in it is loud enough to be speech yet:
-    /// a preview of silence would only queue ahead of the real ones.
+    /// A copy of this hold's samples start..end, both clamped to what has been
+    /// captured: what a live update or a settled piece sends (HoldSession). The
+    /// next hold's Start clears the buffer, so only the hold in progress reads it.
     /// </summary>
-    public byte[]? SnapshotForPreview()
+    public short[] Samples(int start, int end)
     {
-        short[] copy;
-        lock (_gate) copy = _samples.ToArray();
-        var sound = SpeechGate.Analyze(copy);
-        return sound.HasSpeech ? Wav.FromSamples(SpeechGate.TrimLeading(copy, sound), SampleRate) : null;
+        lock (_gate)
+        {
+            int low = Math.Clamp(start, 0, _samples.Count);
+            int high = Math.Clamp(end, low, _samples.Count);
+            return _samples.GetRange(low, high - low).ToArray();
+        }
     }
 
     Capture MakeCapture(short[] samples, int buffers, float peak, string? device, double firstAudioMs)
     {
         var sound = SpeechGate.Analyze(samples);
         return new Capture(Wav.FromSamples(SpeechGate.TrimLeading(samples, sound), SampleRate), buffers, peak, device,
-            (double)samples.Length / SampleRate, sound, firstAudioMs);
+            (double)samples.Length / SampleRate, sound, firstAudioMs, samples);
     }
 
     /// <summary>

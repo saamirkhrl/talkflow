@@ -7047,6 +7047,676 @@
   ]
  },
  {
+  "input": "It was, like, really good.",
+  "sentences": [
+   "It was, like, really good."
+  ]
+ },
+ {
+  "input": "Like, I think we should go.",
+  "sentences": [
+   "Like, I think we should go."
+  ]
+ },
+ {
+  "input": "So, like, the demo is ready.",
+  "sentences": [
+   "So, like, the demo is ready."
+  ]
+ },
+ {
+  "input": "She likes Prameen.",
+  "sentences": [
+   "She likes Prameen."
+  ]
+ },
+ {
+  "input": "I like it.",
+  "sentences": [
+   "I like it."
+  ]
+ },
+ {
+  "input": "I was like, no way.",
+  "sentences": [
+   "I was like, no way."
+  ]
+ },
+ {
+  "input": "It looks like rain.",
+  "sentences": [
+   "It looks like rain."
+  ]
+ },
+ {
+  "input": "It tastes like chicken, like.",
+  "sentences": [
+   "It tastes like chicken, like."
+  ]
+ },
+ {
+  "input": "Like if you double tap the button it toggles.",
+  "sentences": [
+   "Like if you double tap the button it toggles."
+  ]
+ },
+ {
+  "input": "Um because like I'm seeing my transcript.",
+  "sentences": [
+   "Um because like I'm seeing my transcript."
+  ]
+ },
+ {
+  "input": "and like we need to ship it today",
+  "sentences": [
+   "and like we need to ship it today"
+  ]
+ },
+ {
+  "input": "So like if you want to come, text me.",
+  "sentences": [
+   "So like if you want to come, text me."
+  ]
+ },
+ {
+  "input": "Okay, like when you open it the app crashes.",
+  "sentences": [
+   "Okay, like when you open it the app crashes."
+  ]
+ },
+ {
+  "input": "Like I need that.",
+  "sentences": [
+   "Like I need that."
+  ]
+ },
+ {
+  "input": "You can just like hold down the key.",
+  "sentences": [
+   "You can just like hold down the key."
+  ]
+ },
+ {
+  "input": "You need to like press it twice.",
+  "sentences": [
+   "You need to like press it twice."
+  ]
+ },
+ {
+  "input": "but like it's not a big deal",
+  "sentences": [
+   "but like it's not a big deal"
+  ]
+ },
+ {
+  "input": "I'll like go there after lunch.",
+  "sentences": [
+   "I'll like go there after lunch."
+  ]
+ },
+ {
+  "input": "Like there's no way to turn it off.",
+  "sentences": [
+   "Like there's no way to turn it off."
+  ]
+ },
+ {
+  "input": "Like I said, it's fine.",
+  "sentences": [
+   "Like I said, it's fine."
+  ]
+ },
+ {
+  "input": "Like I care.",
+  "sentences": [
+   "Like I care."
+  ]
+ },
+ {
+  "input": "Like I care about that.",
+  "sentences": [
+   "Like I care about that."
+  ]
+ },
+ {
+  "input": "Like you do every morning, stretch first.",
+  "sentences": [
+   "Like you do every morning, stretch first."
+  ]
+ },
+ {
+  "input": "and like I was saying, it works",
+  "sentences": [
+   "and like I was saying, it works"
+  ]
+ },
+ {
+  "input": "Like that's going to happen.",
+  "sentences": [
+   "Like that's going to happen."
+  ]
+ },
+ {
+  "input": "Like it or not, we ship Friday.",
+  "sentences": [
+   "Like it or not, we ship Friday."
+  ]
+ },
+ {
+  "input": "Like most people, I use it daily.",
+  "sentences": [
+   "Like most people, I use it daily."
+  ]
+ },
+ {
+  "input": "It's like a toggle.",
+  "sentences": [
+   "It's like a toggle."
+  ]
+ },
+ {
+  "input": "Things like that.",
+  "sentences": [
+   "Things like that."
+  ]
+ },
+ {
+  "input": "It looks like I'm late.",
+  "sentences": [
+   "It looks like I'm late."
+  ]
+ },
+ {
+  "input": "It feels like we should wait.",
+  "sentences": [
+   "It feels like we should wait."
+  ]
+ },
+ {
+  "input": "It seems like you're busy.",
+  "sentences": [
+   "It seems like you're busy."
+  ]
+ },
+ {
+  "input": "I feel like if we wait it breaks.",
+  "sentences": [
+   "I feel like if we wait it breaks."
+  ]
+ },
+ {
+  "input": "Would you like help with that?",
+  "sentences": [
+   "Would you like help with that?"
+  ]
+ },
+ {
+  "input": "I would like to go home.",
+  "sentences": [
+   "I would like to go home."
+  ]
+ },
+ {
+  "input": "I'd like to see it.",
+  "sentences": [
+   "I'd like to see it."
+  ]
+ },
+ {
+  "input": "You can like the post later.",
+  "sentences": [
+   "You can like the post later."
+  ]
+ },
+ {
+  "input": "You will like it.",
+  "sentences": [
+   "You will like it."
+  ]
+ },
+ {
+  "input": "You're going to like this.",
+  "sentences": [
+   "You're going to like this."
+  ]
+ },
+ {
+  "input": "I just like it.",
+  "sentences": [
+   "I just like it."
+  ]
+ },
+ {
+  "input": "I just like going there.",
+  "sentences": [
+   "I just like going there."
+  ]
+ },
+ {
+  "input": "Dogs like walks.",
+  "sentences": [
+   "Dogs like walks."
+  ]
+ },
+ {
+  "input": "I hate it and like it at the same time.",
+  "sentences": [
+   "I hate it and like it at the same time."
+  ]
+ },
+ {
+  "input": "Eat what you want and like what you eat.",
+  "sentences": [
+   "Eat what you want and like what you eat."
+  ]
+ },
+ {
+  "input": "It'll take like 10 minutes.",
+  "sentences": [
+   "It'll take like 10 minutes."
+  ]
+ },
+ {
+  "input": "I was like no way.",
+  "sentences": [
+   "I was like no way."
+  ]
+ },
+ {
+  "input": "She is like her mother.",
+  "sentences": [
+   "She is like her mother."
+  ]
+ },
+ {
+  "input": "Do it just like I showed you.",
+  "sentences": [
+   "Do it just like I showed you."
+  ]
+ },
+ {
+  "input": "It works just like you would expect.",
+  "sentences": [
+   "It works just like you would expect."
+  ]
+ },
+ {
+  "input": "People like you make it better.",
+  "sentences": [
+   "People like you make it better."
+  ]
+ },
+ {
+  "input": "Kids like when you read to them.",
+  "sentences": [
+   "Kids like when you read to them."
+  ]
+ },
+ {
+  "input": "I don't like when it rains.",
+  "sentences": [
+   "I don't like when it rains."
+  ]
+ },
+ {
+  "input": "Tools like copy and paste help.",
+  "sentences": [
+   "Tools like copy and paste help."
+  ]
+ },
+ {
+  "input": "Features like search are coming.",
+  "sentences": [
+   "Features like search are coming."
+  ]
+ },
+ {
+  "input": "Not like I'd know.",
+  "sentences": [
+   "Not like I'd know."
+  ]
+ },
+ {
+  "input": "They like it when we visit.",
+  "sentences": [
+   "They like it when we visit."
+  ]
+ },
+ {
+  "input": "Like you know what I mean.",
+  "sentences": [
+   "Like you know what I mean."
+  ]
+ },
+ {
+  "input": "Things like apples, like pears, are fine.",
+  "sentences": [
+   "Things like apples, like pears, are fine."
+  ]
+ },
+ {
+  "input": "So the pitch went really well. Ms. Lee said that she would invest $3 million in it. Actually, no, I think she said she would invest $4 million, and we would give her 10% of the company.",
+  "sentences": [
+   "So the pitch went really well.",
+   "Ms. Lee said that she would invest $3 million in it.",
+   "Actually, no, I think she said she would invest $4 million, and we would give her 10% of the company."
+  ]
+ },
+ {
+  "input": "The kickoff was fine. Ms. Lee said that she would invest $3 million. Actually, no. I think she said she would invest $4 million actually for 10% of the company.",
+  "sentences": [
+   "The kickoff was fine.",
+   "Ms. Lee said that she would invest $3 million.",
+   "Actually, no.",
+   "I think she said she would invest $4 million actually for 10% of the company."
+  ]
+ },
+ {
+  "input": "The review is on Monday. No wait, I think the review is on Tuesday.",
+  "sentences": [
+   "The review is on Monday.",
+   "No wait, I think the review is on Tuesday."
+  ]
+ },
+ {
+  "input": "Ana said the budget is 50 thousand, sorry, I mean she said the budget is 60 thousand.",
+  "sentences": [
+   "Ana said the budget is 50 thousand, sorry, I mean she said the budget is 60 thousand."
+  ]
+ },
+ {
+  "input": "Omar said the shipment would arrive at 9. Scratch that, I think he said the shipment would arrive at 11, so plan for the afternoon.",
+  "sentences": [
+   "Omar said the shipment would arrive at 9.",
+   "Scratch that, I think he said the shipment would arrive at 11, so plan for the afternoon."
+  ]
+ },
+ {
+  "input": "Kenji told us the rent is $2,000 a month. Wait, no, he told us the rent is $2,400 a month.",
+  "sentences": [
+   "Kenji told us the rent is $2,000 a month.",
+   "Wait, no, he told us the rent is $2,400 a month."
+  ]
+ },
+ {
+  "input": "We hired Daniel for the design work. Actually, no, I think we hired Carlos for the design work.",
+  "sentences": [
+   "We hired Daniel for the design work.",
+   "Actually, no, I think we hired Carlos for the design work."
+  ]
+ },
+ {
+  "input": "The bus leaves at 6 on Friday. Wait, I think the bus leaves at 7 on Friday.",
+  "sentences": [
+   "The bus leaves at 6 on Friday.",
+   "Wait, I think the bus leaves at 7 on Friday."
+  ]
+ },
+ {
+  "input": "Actually, no one came to the meeting.",
+  "sentences": [
+   "Actually, no one came to the meeting."
+  ]
+ },
+ {
+  "input": "We invited 20 people. Actually, no one came to the meeting.",
+  "sentences": [
+   "We invited 20 people.",
+   "Actually, no one came to the meeting."
+  ]
+ },
+ {
+  "input": "I think he said yes.",
+  "sentences": [
+   "I think he said yes."
+  ]
+ },
+ {
+  "input": "He asked if we would pay 12 million. I think he said yes.",
+  "sentences": [
+   "He asked if we would pay 12 million.",
+   "I think he said yes."
+  ]
+ },
+ {
+  "input": "He offered 12 million. Actually, I think that is too low.",
+  "sentences": [
+   "He offered 12 million.",
+   "Actually, I think that is too low."
+  ]
+ },
+ {
+  "input": "He offered 12 million last year. Actually, I think he offered 15 million this year.",
+  "sentences": [
+   "He offered 12 million last year.",
+   "Actually, I think he offered 15 million this year."
+  ]
+ },
+ {
+  "input": "Tom will pay 12 million. Actually, no, I think Sarah will pay 15 million.",
+  "sentences": [
+   "Tom will pay 12 million.",
+   "Actually, no, I think Sarah will pay 15 million."
+  ]
+ },
+ {
+  "input": "Should we meet at 3? Actually, no, I think we should meet at 4.",
+  "sentences": [
+   "Should we meet at 3?",
+   "Actually, no, I think we should meet at 4."
+  ]
+ },
+ {
+  "input": "Lena said she would pay 12 dollars. Actually, no, I think she said she would not pay 15 dollars.",
+  "sentences": [
+   "Lena said she would pay 12 dollars.",
+   "Actually, no, I think she said she would not pay 15 dollars."
+  ]
+ },
+ {
+  "input": "He would pay 12 dollars. Actually, no, I think she said he would pay 15 dollars.",
+  "sentences": [
+   "He would pay 12 dollars.",
+   "Actually, no, I think she said he would pay 15 dollars."
+  ]
+ },
+ {
+  "input": "Mia will bring 3 chairs. Sorry, I think Mia will bring 4 chairs.",
+  "sentences": [
+   "Mia will bring 3 chairs.",
+   "Sorry, I think Mia will bring 4 chairs."
+  ]
+ },
+ {
+  "input": "Priya said she would pay 12 dollars. Actually, no, I think she said she would pay 12 dollars too.",
+  "sentences": [
+   "Priya said she would pay 12 dollars.",
+   "Actually, no, I think she said she would pay 12 dollars too."
+  ]
+ },
+ {
+  "input": "Sam said he would pay 10 dollars.\nActually, no, I think he said he would pay 20 dollars.",
+  "sentences": [
+   "Sam said he would pay 10 dollars.",
+   "Actually, no, I think he said he would pay 20 dollars."
+  ]
+ },
+ {
+  "input": "It works on Mac. Wait, no, it fails on Linux.",
+  "sentences": [
+   "It works on Mac.",
+   "Wait, no, it fails on Linux."
+  ]
+ },
+ {
+  "input": "Um, like, we need more time.",
+  "sentences": [
+   "Um, like, we need more time."
+  ]
+ },
+ {
+  "input": "it was, like, really good, and she likes Prameen",
+  "sentences": [
+   "it was, like, really good, and she likes Prameen"
+  ]
+ },
+ {
+  "input": "I would like a coffee.",
+  "sentences": [
+   "I would like a coffee."
+  ]
+ },
+ {
+  "input": "Um because like I'm seeing my transcript. It still has some likes in here. Things like that.",
+  "sentences": [
+   "Um because like I'm seeing my transcript.",
+   "It still has some likes in here.",
+   "Things like that."
+  ]
+ },
+ {
+  "input": "Like if you double tap the button you can just like hold down or it's like a toggle.",
+  "sentences": [
+   "Like if you double tap the button you can just like hold down or it's like a toggle."
+  ]
+ },
+ {
+  "input": "it'll be like 10 to 20, actually scratch that, it'll be like 10 to 30 seconds long and it's just going to be a short and punchy reel",
+  "sentences": [
+   "it'll be like 10 to 20, actually scratch that, it'll be like 10 to 30 seconds long and it's just going to be a short and punchy reel"
+  ]
+ },
+ {
+  "input": "Let's meet at 4 p.m., scratch that, 5 p.m. that works.",
+  "sentences": [
+   "Let's meet at 4 p.m., scratch that, 5 p.m. that works."
+  ]
+ },
+ {
+  "input": "Sam told me the rent is $2,000. Wait, no, I think he told me the rent is $2,500.",
+  "sentences": [
+   "Sam told me the rent is $2,000.",
+   "Wait, no, I think he told me the rent is $2,500."
+  ]
+ },
+ {
+  "input": "Kenji told the rent is 5. Wait, no, he told the rent is 6.",
+  "sentences": [
+   "Kenji told the rent is 5.",
+   "Wait, no, he told the rent is 6."
+  ]
+ },
+ {
+  "input": "The launch is on Friday. Wait, I believe the launch is on Monday actually, so plan for that.",
+  "sentences": [
+   "The launch is on Friday.",
+   "Wait, I believe the launch is on Monday actually, so plan for that."
+  ]
+ },
+ {
+  "input": "Ana said she would pay 12 dollars. Wait no, I think she said that she would pay 15 dollars.",
+  "sentences": [
+   "Ana said she would pay 12 dollars.",
+   "Wait no, I think she said that she would pay 15 dollars."
+  ]
+ },
+ {
+  "input": "The demo is at 3. I mean I think the demo is at 4.",
+  "sentences": [
+   "The demo is at 3.",
+   "I mean I think the demo is at 4."
+  ]
+ },
+ {
+  "input": "The demo is at 3. Correction, the demo is at 4 actually.",
+  "sentences": [
+   "The demo is at 3.",
+   "Correction, the demo is at 4 actually."
+  ]
+ },
+ {
+  "input": "Ravi said the deadline is Monday. Oh wait, I think he said the deadline is Wednesday.",
+  "sentences": [
+   "Ravi said the deadline is Monday.",
+   "Oh wait, I think he said the deadline is Wednesday."
+  ]
+ },
+ {
+  "input": "Ravi said the deadline is Monday. Oh, I think he said the deadline is Wednesday.",
+  "sentences": [
+   "Ravi said the deadline is Monday.",
+   "Oh, I think he said the deadline is Wednesday."
+  ]
+ },
+ {
+  "input": "We should hire Priya for this. Wait, no, I guess we should hire Omar for this.",
+  "sentences": [
+   "We should hire Priya for this.",
+   "Wait, no, I guess we should hire Omar for this."
+  ]
+ },
+ {
+  "input": "It was like, you know, like, really fast.",
+  "sentences": [
+   "It was like, you know, like, really fast."
+  ]
+ },
+ {
+  "input": "and like\nwe need to go",
+  "sentences": [
+   "and like",
+   "we need to go"
+  ]
+ },
+ {
+  "input": "You should like try it.",
+  "sentences": [
+   "You should like try it."
+  ]
+ },
+ {
+  "input": "We gotta like figure this out.",
+  "sentences": [
+   "We gotta like figure this out."
+  ]
+ },
+ {
+  "input": "because like I’m late",
+  "sentences": [
+   "because like I’m late"
+  ]
+ },
+ {
+  "input": "Like I’m done with it.",
+  "sentences": [
+   "Like I’m done with it."
+  ]
+ },
+ {
+  "input": "So like, if you want, come.",
+  "sentences": [
+   "So like, if you want, come."
+  ]
+ },
+ {
+  "input": "like I said",
+  "sentences": [
+   "like I said"
+  ]
+ },
+ {
+  "input": "I'm like going to the store.",
+  "sentences": [
+   "I'm like going to the store."
+  ]
+ },
+ {
+  "input": "Then like you open the menu.",
+  "sentences": [
+   "Then like you open the menu."
+  ]
+ },
+ {
   "input": "Good morning, Mr. Johnson. I would like it.",
   "sentences": [
    "Good morning, Mr. Johnson.",

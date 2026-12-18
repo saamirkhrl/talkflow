@@ -58,6 +58,39 @@ public static class E2e
     }
 
     /// <summary>
+    /// One press of Ctrl + Win: Ctrl, then Win, held <paramref name="holdMs"/>,
+    /// then Win up and Ctrl up. Timed here rather than in PowerShell, so a tap
+    /// is reliably shorter than talkflow's 0.3 s (HandsFree.TapMaximumSeconds).
+    /// </summary>
+    public static void TapShortcut(int holdMs)
+    {
+        Press(VK_LCONTROL, false); Thread.Sleep(30);
+        Press(VK_LWIN, false); Thread.Sleep(holdMs);
+        Press(VK_LWIN, true); Thread.Sleep(30);
+        Press(VK_LCONTROL, true);
+    }
+
+    /// <summary>
+    /// Two quick presses of Ctrl + Win, <paramref name="gapMs"/> apart: Win goes
+    /// down again 60 ms + gapMs after it came up, inside talkflow's 0.4 s window.
+    /// </summary>
+    public static void DoubleTapShortcut(int tapMs, int gapMs)
+    {
+        TapShortcut(tapMs);
+        Thread.Sleep(gapMs);
+        TapShortcut(tapMs);
+    }
+
+    /// <summary>A quick tap, then Ctrl + Win down again <paramref name="gapMs"/> later and left down: a tap just before a hold.</summary>
+    public static void TapThenPress(int tapMs, int gapMs)
+    {
+        TapShortcut(tapMs);
+        Thread.Sleep(gapMs);
+        Press(VK_LCONTROL, false); Thread.Sleep(30);
+        Press(VK_LWIN, false);
+    }
+
+    /// <summary>
     /// Types text the way talkflow's KeyboardWriter does: KEYEVENTF_UNICODE
     /// events, at most <paramref name="chunk"/> characters per SendInput
     /// call, <paramref name="gapMs"/> apart. For telling an app's handling of

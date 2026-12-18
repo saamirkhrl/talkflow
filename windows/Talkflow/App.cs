@@ -28,7 +28,17 @@ sealed class App : Application
     public OverlayWindow Overlay { get; private set; } = null!;
     public TrayIcon Tray { get; private set; } = null!;
     public Updater Updater { get; } = new();
-    public bool HasRunBefore { get; private set; }
+    /// <summary>settings.json existed when this launch started; false on a first run.</summary>
+    public bool HasRunBefore { get; internal set; }
+    /// <summary>--snapshots: windows are drawn from fake data, with no hook, tray, engine or timers.</summary>
+    public bool IsSnapshot { get; private set; }
+    /// <summary>--snapshots: overrides <see cref="SetupNeeded"/> to draw both states of Home's status pill and the tray.</summary>
+    public bool? SetupNeededOverride { get; set; }
+    /// <summary>The shortcut as the UI words it, e.g. "Ctrl + Win".</summary>
+    public string ShortcutName => Hotkey is not null ? Hotkey.Spec.Describe() : Prefs.Hotkey.Describe();
+    /// <summary>The section and Settings page the app window showed last; it reopens there (in memory only).</summary>
+    internal AppSection LastSection = AppSection.Home;
+    internal SettingsGroup LastGroup = SettingsGroup.General;
     /// <summary>The model download; lives here so it survives closing the setup window.</summary>
     public ModelDownload ModelDownload { get; private set; } = null!;
 
@@ -62,6 +72,17 @@ sealed class App : Application
     public bool IsTryItFocused => _onboarding?.TryItFocused == true;
     public bool OnboardingOpen => _onboarding is not null;
 
+    /// <summary>A hands-free dictation is running.</summary>
+    public bool HandsFreeActive => Hotkey?.IsHandsFree == true;
+
+    /// <summary>Starts a hands-free dictation, or finishes the one running (the tray's Start dictation).</summary>
+    public void ToggleHandsFree()
+    {
+        if (Hotkey is null) return;
+        if (Hotkey.IsHandsFree) Hotkey.FinishHandsFree();
+        else Hotkey.StartHandsFree();
+    }
+
     /// <summary>What is around the caret when the dictation is into talkflow's own window: the Try it box, or nothing.</summary>
     public ScreenContext.Snapshot OwnFieldSnapshot()
     {
@@ -76,6 +97,7 @@ sealed class App : Application
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Contains("--snapshots")) return Snapshots.Run(args);
         if (RunCommand(args) is { } code) return code;
 
         using var instance = new Mutex(initiallyOwned: true, @"Local\talkflow-app", out bool first);
@@ -168,6 +190,14 @@ sealed class App : Application
         Stats = new StatsStore(Paths.StatsFile);
         _store = new DeviceStore(Paths.DeviceFile);
         Prefs = new WindowsPrefs();
+        Ui.ApplyLook(Settings.WindowLook);
+        // An upgrading user already had settings.json, so setup counts as done; a first run writes false, so closing setup early keeps it false.
+        if (Prefs.SetupCompleted is null) Prefs.SetupCompleted = HasRunBefore;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category != Microsoft.Win32.UserPreferenceCategory.General) return;
+            Dispatcher.BeginInvoke(() => { if (Settings.WindowLook is null && Ui.SystemDark() != Ui.Dark) Ui.ApplyLook(null); });
+        };
         if (FinalPassDefault.ApplyOnce(Settings, Prefs))
             Log.Write("accurate final pass: now off by default, turned off once for this install (Settings turns it back on)");
         ScreenText.IsName = word =>
@@ -182,6 +212,7 @@ sealed class App : Application
         Task.Run(WarmImageDecoding);
         Hotkey = new HotkeyListener(Prefs.Hotkey, action => Dispatcher.BeginInvoke(action));
         Tray = new TrayIcon(this);
+        Hotkey.HandsFreeChanged += _ => Dispatcher.BeginInvoke(() => Tray?.Refresh());
         _dictation = new Dictation(this);
         Hotkey.Pressed += _dictation.Begin;
         Hotkey.Released += _dictation.Finish;
@@ -200,7 +231,7 @@ sealed class App : Application
             var signals = new WaitHandle[] { show, setup };
             while (true)
             {
-                if (WaitHandle.WaitAny(signals) == 0) Dispatcher.BeginInvoke(() => ShowDashboard());
+                if (WaitHandle.WaitAny(signals) == 0) Dispatcher.BeginInvoke(() => ShowWindow());
                 else Dispatcher.BeginInvoke(ShowOnboarding);
             }
         }) { IsBackground = true, Name = "talkflow activation" }.Start();
@@ -219,8 +250,23 @@ sealed class App : Application
         count.Start();
 
         _ = StartEngine();
-        if (NeedsSetup) ShowOnboarding();
-        else if (!background) ShowDashboard();
+        bool needsSetup = NeedsSetup;
+        _setupNeeded = needsSetup;
+        if (needsSetup || !SetupDone) ShowOnboarding();
+        else if (!background) ShowWindow();
+    }
+
+    /// <summary>--snapshots: what a window needs to be drawn from fake data; no hook, tray, overlay, engine, timers or update checks.</summary>
+    internal void StartForSnapshots(bool hasRunBefore)
+    {
+        IsSnapshot = true;
+        HasRunBefore = hasRunBefore;
+        Settings = new SettingsStore(Paths.SettingsFile);
+        Settings.BackUp();
+        Stats = new StatsStore(Paths.StatsFile);
+        Prefs = new WindowsPrefs();
+        Prefs.SetupCompleted = hasRunBefore;
+        ModelDownload = new ModelDownload(this);
     }
 
     /// <summary>
@@ -264,13 +310,31 @@ sealed class App : Application
         if (Updater.State == Updater.Phase.Available && Updater.Available is { } release && Prefs.NotifiedVersion != release.Version)
         {
             Prefs.NotifiedVersion = release.Version;
-            Tray.Notify("talkflow update available", $"Version {release.Version} is ready. Open talkflow to update.");
+            Tray.NotifyUpdate(release.Version);
         }
     });
 
     /// <summary>Something required is missing: microphone access, the engine, or the model.</summary>
     public bool NeedsSetup =>
         Microphone.Check() != Microphone.State.Allowed || !SpeechEngine.EngineInstalled || !SpeechEngine.Small.ModelIsComplete;
+
+    /// <summary>What the UI shows: <see cref="NeedsSetup"/>, unless --snapshots pins it.</summary>
+    public bool SetupNeeded => SetupNeededOverride ?? _setupNeeded;
+
+    bool _setupNeeded;
+
+    /// <summary>Setup was finished once (the Done button); false after a first run that was closed early.</summary>
+    public bool SetupDone => Prefs.SetupCompleted == true;
+
+    /// <summary>Asks Windows again off the UI thread; when the answer changed, the tray and an open app window follow.</summary>
+    public async void RefreshSetupNeeded()
+    {
+        bool needed = await Task.Run(() => NeedsSetup);
+        if (needed == _setupNeeded) return;
+        _setupNeeded = needed;
+        Tray?.Refresh();
+        _dashboard?.Refresh();
+    }
 
     /// <summary>
     /// Starts small.en (and the final-pass model when wanted). Safe to call
@@ -545,24 +609,31 @@ sealed class App : Application
 
     // MARK: - Windows
 
-    public void ShowDashboard(bool settings = false)
+    /// <summary>Opens the app window on a section (the one it showed last when none is given).</summary>
+    public void ShowWindow(AppSection? section = null, SettingsGroup? group = null)
     {
         if (_dashboard is null)
         {
             _dashboard = new DashboardWindow(this);
             _dashboard.Closed += (_, _) => _dashboard = null;
         }
-        _dashboard.ShowPage(settings);
+        _dashboard.Go(section ?? LastSection, group);
         _ = Updater.CheckIfStale();
         Bring(_dashboard);
     }
+
+    public void ShowDashboard(bool settings = false) => ShowWindow(settings ? AppSection.Settings : null);
 
     public void ShowOnboarding()
     {
         if (_onboarding is null)
         {
             _onboarding = new OnboardingWindow(this);
-            _onboarding.Closed += (_, _) => _onboarding = null;
+            _onboarding.Closed += (_, _) =>
+            {
+                _onboarding = null;
+                RefreshSetupNeeded();
+            };
         }
         Bring(_onboarding);
     }
@@ -583,7 +654,7 @@ sealed class App : Application
     {
         Prefs.Hotkey = spec;
         Hotkey.Spec = spec;
-        Tray.Refresh();
+        Tray?.Refresh();
         Log.Write($"shortcut is now {spec.Describe()}");
     }
 
@@ -593,11 +664,18 @@ sealed class App : Application
         Hotkey.StartRecording();
     }
 
+    /// <summary>Drops a shortcut recording that is under way (leaving Settings, Cancel).</summary>
+    public void CancelHotkeyRecording()
+    {
+        _onRecorded = null;
+        Hotkey?.CancelRecording();
+    }
+
     public void InstallUpdate()
     {
         if (Updater.Available is null)
         {
-            ShowDashboard();
+            ShowWindow(AppSection.Settings, SettingsGroup.About);
             return;
         }
         _ = Updater.Install(Quit);

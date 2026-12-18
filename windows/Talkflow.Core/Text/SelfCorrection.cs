@@ -47,8 +47,8 @@ public static class SelfCorrection
             // TypedRepair first: it also handles "scratch that" when only a
             // value changed, so "at 4 p.m., scratch that, 5 p.m." keeps the
             // words around the value. ScratchThat drops the clause otherwise.
-            var next = TypedRepair(tokens) ?? ScratchThat(tokens) ?? Restart(tokens)
-                ?? NegatedRestart(tokens) ?? FalseStart(tokens) ?? Stutter(tokens) ?? Hedge(tokens);
+            var next = TypedRepair(tokens) ?? BridgedRestart(tokens) ?? ScratchThat(tokens) ?? Restart(tokens)
+                ?? NegatedRestart(tokens) ?? FalseStart(tokens) ?? Stutter(tokens) ?? Hedge(tokens) ?? BareLike(tokens);
             if (next is null) break;
             tokens = next;
         }
@@ -89,6 +89,23 @@ public static class SelfCorrection
     sealed record Marker(string[] Words, bool Strong, bool NeedsClauseEnd, bool PlainAtClauseEnd = false)
     {
         public bool TrustsPlainWords => Strong || Words.SequenceEqual(new[] { "or", "rather" }) || Words.SequenceEqual(new[] { "correction" });
+
+        /// <summary>
+        /// Firm enough for <see cref="BridgedRestart"/>, where a hedge ("I think she said") stands
+        /// between the marker and the restated words. Not a lone "actually" or "sorry":
+        /// both open new thoughts ("He offered 12. Actually, I think that is too low.").
+        /// </summary>
+        public bool BridgeTrusted
+        {
+            get
+            {
+                if (Strong) return true;
+                if (Words.Contains("oh") && !Words.Contains("wait")) return false;
+                if (Words.Contains("no") || Words.Contains("wait")) return true;
+                return Words.SequenceEqual(new[] { "i", "mean" }) || Words.SequenceEqual(new[] { "i", "meant" })
+                    || Words.SequenceEqual(new[] { "correction" }) || Words.SequenceEqual(new[] { "or", "rather" });
+            }
+        }
 
         /// <summary>Firm enough for a restart that repeats only the sentence's first word.</summary>
         public bool Firm => Strong || (Words.Contains("no") && Words.Contains("actually"));
@@ -530,6 +547,123 @@ public static class SelfCorrection
         return null;
     }
 
+    static readonly string[][] BridgeOpeners =
+    {
+        new[] { "i", "think" }, new[] { "i", "believe" }, new[] { "i", "guess" }, new[] { "i", "mean" }, new[] { "i", "meant" },
+    };
+    static readonly HashSet<string> BridgeSubjects = new() { "he", "she", "they", "we", "you" };
+    static readonly HashSet<string> BridgeReportVerbs = new() { "said", "says", "told" };
+    static readonly HashSet<string> BridgeTellObjects = new() { "me", "us", "you", "them", "him", "her" };
+    static readonly HashSet<string> ReportingVerbs = new() { "said", "says", "told", "mentioned" };
+
+    /// <summary>
+    /// The hedge between a retraction and the restated words, at <paramref name="index"/>: "I think",
+    /// "she said", "I think he told us", "I believe she said that". Grammar, all from
+    /// closed lists: [opener] [subject + said/says/told (+ me/us/... after told)]
+    /// ["that" after either], at least one word. Each word may end in a comma only,
+    /// and no line break inside. Reports is true when it has the subject + verb part.
+    /// </summary>
+    static (int Count, bool Reports)? Bridge(int index, List<Token> tokens)
+    {
+        int i = index;
+        bool Matches(string[] words)
+        {
+            if (i + words.Length > tokens.Count) return false;
+            for (int k = 0; k < words.Length; k++) if (tokens[i + k].Norm != words[k]) return false;
+            return true;
+        }
+        if (BridgeOpeners.FirstOrDefault(Matches) is { } opener) i += opener.Length;
+        bool reports = false;
+        if (i + 1 < tokens.Count && BridgeSubjects.Contains(tokens[i].Norm) && BridgeReportVerbs.Contains(tokens[i + 1].Norm))
+        {
+            reports = true;
+            i += 2;
+            if (tokens[i - 1].Norm == "told")
+            {
+                if (!(i < tokens.Count && BridgeTellObjects.Contains(tokens[i].Norm))) return null;
+                i += 1;
+            }
+        }
+        if (i > index && i < tokens.Count && tokens[i].Norm == "that") i += 1;
+        if (!(i > index)) return null;
+        for (int k = index; k < i; k++)
+        {
+            if (tokens[k].TrailingPunctuation is { } p && p != ',') return null;
+            if (k > index && tokens[k].BreaksLine) return null;
+        }
+        return (i - index, reports);
+    }
+
+    /// <summary>
+    /// "Lee said that she would invest $3 million. Actually, no, I think she said she would
+    /// invest $4 million, and ...": after a firm retraction and a hedge (<see cref="Bridge"/>), the
+    /// speaker says two or more words of the retracted sentence again, unchanged, and then
+    /// a different value of the same kind (a number for a number, a day for a day, a name
+    /// for a name). Everything from those words in the old sentence through the hedge goes,
+    /// so what came before them ("Lee said that") and everything after the new value stay.
+    /// An "actually" said again just after the new value ("$4 million actually for 10%")
+    /// goes too. Never after a question, never when the hedge reports ("she said") but the
+    /// old sentence reported nothing, never across a line break.
+    /// </summary>
+    static List<Token>? BridgedRestart(List<Token> tokens)
+    {
+        for (int m = 0; m < tokens.Count; m++)
+        {
+            foreach (var (marker, markerEnd) in MarkersAt(m, tokens))
+            {
+                if (!marker.BridgeTrusted) continue;
+                var mark = tokens[m - 1].TrailingPunctuation;
+                if (!(mark != '?' && (mark is not null || marker.Strong))) continue;
+                if (Bridge(markerEnd, tokens) is not { } bridge) continue;
+                int j = markerEnd + bridge.Count;
+                int s = ClauseStart(tokens, m - 1);
+                int lowest = Math.Max(s, m - 12);
+                if (!(m - 3 >= lowest)) continue;
+                for (int p = m - 3; p >= lowest; p--)
+                {
+                    // Two or more words said again, with no punctuation inside either copy.
+                    int k = 0;
+                    while (p + k < m && j + k < tokens.Count
+                           && tokens[p + k].TrailingPunctuation is null && tokens[j + k].TrailingPunctuation is null
+                           && !tokens[j + k].BreaksLine
+                           && tokens[p + k].Norm == tokens[j + k].Norm) k++;
+                    if (!(k >= 2 && p + k < m && j + k < tokens.Count)) continue;
+                    // Then a changed value of the same kind.
+                    var olds = UnitsForward(p + k, tokens);
+                    var news = UnitsForward(j + k, tokens);
+                    if (olds.Count == 0 || news.Count == 0) continue;
+                    var old = olds[0];
+                    var @new = news[0];
+                    if (!(old.Kind != Kind.Other && old.Kind == @new.Kind && old.Norm != @new.Norm && old.Upper <= m)) continue;
+                    if (bridge.Reports)
+                    {
+                        bool reported = false;
+                        for (int r = s; r < p; r++) if (ReportingVerbs.Contains(tokens[r].Norm)) reported = true;
+                        if (!reported) continue;
+                    }
+                    bool broken = false;
+                    for (int r = p + 1; r < @new.Upper; r++) if (tokens[r].BreaksLine) broken = true;
+                    if (broken) continue;
+                    var result = Delete(tokens, p, j);
+                    int shift = j - p;
+                    int f = @new.Upper;
+                    for (int step = 0; step < 3 && f < tokens.Count; step++)
+                    {
+                        if (tokens[f].BreaksLine || tokens[f - 1].TrailingPunctuation is not null) break;
+                        if (tokens[f].Norm == "actually" && tokens[f].TrailingPunctuation is null or ',')
+                        {
+                            result = Delete(result, f - shift, f - shift + 1);
+                            break;
+                        }
+                        f += 1;
+                    }
+                    return result;
+                }
+            }
+        }
+        return null;
+    }
+
     /// <summary>Whether the sentence from index to its end (or a line break) uses a word that
     /// points back to something said before it ("ask him", "move it", "meet there").
     /// Anywhere in it: "Ask Tom. Wait, no, ask Sarah to call him." loses Tom too.</summary>
@@ -841,6 +975,9 @@ public static class SelfCorrection
     static readonly string[][] Hedges =
     {
         new[] { "you", "know" }, new[] { "i", "guess" }, new[] { "kind", "of" }, new[] { "sort", "of" }, new[] { "basically" }, new[] { "literally" },
+        // Only ever as an aside, by the same comma rule: "It was, like, huge" and "Like, I think so" lose it;
+        // "She likes Prameen", "I would like a coffee" and "I was like, no way" (no comma before it) keep it.
+        new[] { "like" },
     };
 
     static bool IsTrailingHedge(string[] phrase) =>
@@ -892,6 +1029,75 @@ public static class SelfCorrection
         }
         return null;
     }
+
+    /// <summary>
+    /// Filler "like" with no commas around it. Whisper rarely writes the commas
+    /// that <see cref="Hedge"/> needs, so "because like I'm seeing it" and "you can just
+    /// like hold the key" kept every "like". Two narrow shapes only, chosen because
+    /// "like" as a verb or a comparison does not fit either:
+    ///
+    /// - it opens a clause after a sentence start, a comma or a joining word, and
+    ///   a subject or "if"/"when" follows: "Like if you tap", "because like I'm",
+    ///   "and like we need". "like I said", "like you do" and "like I was saying"
+    ///   mean "as" and stay.
+    /// - it sits between "just", a modal or "to" and a bare verb from a short
+    ///   list: "you can just like hold it", "you need to like press it". Neither
+    ///   the verb nor the comparison takes a bare verb after "like".
+    ///
+    /// "I would like a coffee", "it looks like rain", "it's like a toggle", "I was
+    /// like no way" and "like 10 minutes" keep their "like".
+    /// </summary>
+    static List<Token>? BareLike(List<Token> tokens)
+    {
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            if (!(tokens[i].Norm == "like" && tokens[i].TrailingPunctuation is null)) continue;
+            if (!(i + 1 < tokens.Count && !tokens[i + 1].BreaksLine)) continue;
+            var next = LikeNorm(tokens[i + 1]);
+            var previous = i > 0 ? LikeNorm(tokens[i - 1]) : "";
+            bool opensClause = IsSentenceStart(tokens, i) || tokens[i - 1].TrailingPunctuation == ','
+                || (LikeLeadIns.Contains(previous) && tokens[i - 1].TrailingPunctuation is null);
+            if (opensClause && LikeClauseOpeners.Contains(next) && tokens[i + 1].TrailingPunctuation is null && i + 2 < tokens.Count)
+            {
+                var after = LikeNorm(tokens[i + 2]);
+                bool sarcasm = IsSentenceStart(tokens, i) && LikeSarcasmWords.Contains(after);
+                if (!LikeAsWords.Contains(after) && !sarcasm) return Delete(tokens, i, i + 1);
+            }
+            if (i > 0 && LikeVerbLeadIns.Contains(previous) && tokens[i - 1].TrailingPunctuation is null && LikeBareVerbs.Contains(next))
+                return Delete(tokens, i, i + 1);
+        }
+        return null;
+    }
+
+    static string LikeNorm(Token token) => token.Norm.Replace('\u2019', '\'');
+
+    static readonly HashSet<string> LikeLeadIns = new() { "and", "but", "because", "cause", "'cause", "so", "or", "then", "plus" };
+    static readonly HashSet<string> LikeClauseOpeners = new()
+    {
+        "i", "i'm", "i'd", "i've", "i'll", "you", "you're", "you'd", "you've", "you'll",
+        "we", "we're", "we'd", "we've", "we'll", "they", "they're", "they'd", "they've", "they'll",
+        "he", "he's", "she", "she's", "it's", "there's", "if", "when", "whenever", "maybe",
+    };
+    /// <summary>After the subject, these make "like" mean "as": "like I said", "like you do".</summary>
+    static readonly HashSet<string> LikeAsWords = new()
+    {
+        "said", "say", "says", "mentioned", "told", "do", "did", "does", "always", "usually",
+        "was", "were", "am", "thought", "expected", "promised", "would", "used", "already",
+    };
+    /// <summary>Opening a sentence, these make it sarcasm: "Like I care", "Like I need that".</summary>
+    static readonly HashSet<string> LikeSarcasmWords = new() { "care", "need", "could", "believe", "give", "even", "ever" };
+    static readonly HashSet<string> LikeVerbLeadIns = new()
+    {
+        "just", "can", "could", "should", "will", "gotta", "gonna", "to", "might", "must",
+        "i'll", "you'll", "we'll", "they'll",
+    };
+    static readonly HashSet<string> LikeBareVerbs = new()
+    {
+        "go", "do", "make", "take", "get", "hold", "click", "tap", "press", "try", "look", "see", "say",
+        "tell", "ask", "put", "turn", "open", "close", "write", "type", "send", "use", "switch", "start",
+        "stop", "keep", "check", "give", "come", "pick", "move", "find", "add", "show", "drag", "scroll",
+        "hit", "push", "pull", "grab", "select", "swipe", "talk", "speak", "record", "figure", "think",
+    };
 
     // MARK: - Kinds
 

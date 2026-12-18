@@ -120,6 +120,18 @@ public class PipelineTests
         Assert.Equal("So post about your work wins, post about your losses", R(Transcript.JoinSegments("so post about your work\n wins, post about your losses")));
     }
 
+    // Filler "like" through the whole chain: the "um" goes first, then the comma-set "like".
+    [Theory]
+    [InlineData("Um, like, we need more time.", "We need more time.")]
+    [InlineData("it was, like, really good, and she likes Prameen", "It was really good, and she likes Prameen")]
+    [InlineData("I would like a coffee.", "I would like a coffee.")]
+    // The tester's dictation: "um" and the bare filler "like"s go, the real ones stay.
+    [InlineData("Um because like I'm seeing my transcript. It still has some likes in here. Things like that.",
+        "Because I'm seeing my transcript. It still has some likes in here. Things like that.")]
+    [InlineData("Like if you double tap the button you can just like hold down or it's like a toggle.",
+        "If you double tap the button you can just hold down or it's like a toggle.")]
+    public void FillerLikeEndToEnd(string raw, string want) => Assert.Equal(want, R(raw));
+
     // MARK: - Emails and lists (runEmailAndListCases)
 
     [Theory]
