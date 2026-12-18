@@ -300,6 +300,8 @@ struct OnboardingView: View {
                 Button("Continue") { model.goNext() }.buttonStyle(AppPrimaryButtonStyle())
             }
         case .done:
+            Button("Star on GitHub") { NSWorkspace.shared.open(URL(string: "https://github.com/\(Updater.repository)")!) }
+                .buttonStyle(AppSecondaryButtonStyle())
             Button("Done") { model.finish() }.buttonStyle(AppPrimaryButtonStyle())
         }
     }

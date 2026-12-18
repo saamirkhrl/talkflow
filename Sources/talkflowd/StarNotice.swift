@@ -4,7 +4,7 @@ import UserNotifications
 /// One macOS notification, once ever per Mac, asking for a star on GitHub.
 ///
 /// It is posted 4 seconds after a dictation finishes (StatsStore.recordSession), and only once the user has
-/// finished at least 20 dictations on at least 3 different days. Permission is asked at that moment, not at
+/// finished at least 10 dictations. Permission is asked at that moment, not at
 /// launch, and the question is remembered first so it is never asked again whatever the answer. If it is
 /// refused, nothing else happens. Clicking the notification opens the repo page in the default browser (GitHub
 /// has no link that stars a repo in one click).
@@ -16,8 +16,7 @@ final class StarNotice: NSObject, UNUserNotificationCenterDelegate {
     static let shared = StarNotice()
     private static let askedKey = "starPromptAsked"
     static let identifierPrefix = "talkflow-star-"
-    static let minSessions = 20
-    static let minDays = 3
+    static let minSessions = 10
 
     /// UNUserNotificationCenter raises an exception in a process that is not
     /// running from an app bundle (`swift run`, the self-tests), so there is
@@ -28,13 +27,13 @@ final class StarNotice: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Pure, for the self-test.
-    static func shouldAsk(totalSessions: Int, daysUsed: Int, alreadyAsked: Bool) -> Bool {
-        !alreadyAsked && totalSessions >= minSessions && daysUsed >= minDays
+    static func shouldAsk(totalSessions: Int, alreadyAsked: Bool) -> Bool {
+        !alreadyAsked && totalSessions >= minSessions
     }
 
     /// Main thread. Remembers that it asked first, so it is asked once whatever the user answers.
-    func maybeAsk(totalSessions: Int, daysUsed: Int) {
-        guard Self.shouldAsk(totalSessions: totalSessions, daysUsed: daysUsed,
+    func maybeAsk(totalSessions: Int) {
+        guard Self.shouldAsk(totalSessions: totalSessions,
                              alreadyAsked: UserDefaults.standard.bool(forKey: Self.askedKey)),
               let center else { return }
         UserDefaults.standard.set(true, forKey: Self.askedKey)

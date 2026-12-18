@@ -4,16 +4,15 @@ import Foundation
 
 enum StarNoticeChecks {
     static func run(_ check: (Bool, String, String) -> Void) {
-        let cases: [(Int, Int, Bool, Bool)] = [
-            (19, 3, false, false),
-            (20, 3, false, true),
-            (20, 2, false, false),
-            (50, 10, true, false),
-            (20, 3, true, false),
+        let cases: [(Int, Bool, Bool)] = [
+            (9, false, false),
+            (10, false, true),
+            (50, true, false),
+            (10, true, false),
         ]
-        for (sessions, days, asked, want) in cases {
-            let got = StarNotice.shouldAsk(totalSessions: sessions, daysUsed: days, alreadyAsked: asked)
-            check(got == want, "star notice: shouldAsk \(sessions),\(days),\(asked)", "\(got)")
+        for (sessions, asked, want) in cases {
+            let got = StarNotice.shouldAsk(totalSessions: sessions, alreadyAsked: asked)
+            check(got == want, "star notice: shouldAsk \(sessions),\(asked)", "\(got)")
         }
     }
 }
