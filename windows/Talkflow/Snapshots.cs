@@ -85,7 +85,7 @@ internal static class Snapshots
         public void Fail(string file, Exception e)
         {
             Failed++;
-            _text.AppendLine($"FAILED {file}: {e.GetType().Name}: {e.Message.Replace('\r', ' ').Replace('\n', ' ')}");
+            _text.AppendLine($"FAILED {file}: {Describe(e)}");
         }
 
         public void Note(string line) => _text.AppendLine(line);
@@ -126,8 +126,25 @@ internal static class Snapshots
 
     // MARK: - Run
 
+    /// <summary>The exception and every inner one, on one line, with the first frame of the innermost.</summary>
+    static string Describe(Exception e)
+    {
+        var parts = new List<string>();
+        for (var x = e; x is not null; x = x.InnerException)
+            parts.Add($"{x.GetType().Name}: {x.Message.Replace('\r', ' ').Replace('\n', ' ')}");
+        var inner = e;
+        while (inner.InnerException is not null) inner = inner.InnerException;
+        var frame = inner.StackTrace?.Split('\n').FirstOrDefault()?.Trim();
+        return string.Join(" -> ", parts) + (frame is { Length: > 0 } ? $" ({frame})" : "");
+    }
+
     public static int Run(string[] args)
     {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "talkflow-snapshots-crash.txt"), e.ExceptionObject.ToString()); }
+            catch (Exception) { }
+        };
         int at = Array.IndexOf(args, "--snapshots");
         if (at < 0 || at + 1 >= args.Length || args[at + 1].StartsWith("--", StringComparison.Ordinal))
             return Bail(2, "usage: talkflow.exe --snapshots <folder>");
@@ -197,8 +214,10 @@ internal static class Snapshots
     {
         File.WriteAllText(Paths.StatsFile, StatsJson(DateTime.Now));
         ApiKeys.UseMemoryStore();
-        Ui.Snapshotting = true;
+        // The App first: Ui's static setup loads its icon through a pack:// URI, which works only once an
+        // Application exists.
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown }; // app.Run() is never called
+        Ui.Snapshotting = true;
         app.StartForSnapshots(hasRunBefore: false);
         app.Settings.LearnedWords = Words.ToList();
         app.Settings.DictionaryAddedWords = Added.ToList();
