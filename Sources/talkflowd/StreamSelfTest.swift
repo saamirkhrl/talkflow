@@ -134,6 +134,8 @@ enum StreamSelfTest {
         runOnboardingV2Cases()
         report("case: app location and the guide panel placement")
         OnboardingGuideChecks.run { check($0, $1, $2) }
+        report("case: one-time GitHub star notification rule")
+        StarNoticeChecks.run { check($0, $1, $2) }
         runActivityGridCases()
         runHomeInsightsCases()
         runOverlayCases()
