@@ -73,7 +73,7 @@ sealed class OnboardingWindow : Window
         Title = "talkflow setup";
         Ui.Style(this, 560, 580);
         SizeToContent = SizeToContent.WidthAndHeight;
-        _startAtSignIn = snapshot ? !app.HasRunBefore : StartupEntry.IsEnabled || !_app.HasRunBefore;
+        _startAtSignIn = snapshot ? !app.HasRunBefore : StartupEntry.IsEnabled || FirstRun;
 
         _tryIt.AcceptsReturn = true;
         _tryIt.TextWrapping = TextWrapping.Wrap;
@@ -172,7 +172,7 @@ sealed class OnboardingWindow : Window
 
     // MARK: - Facts and live state
 
-    bool FirstRun => !_app.HasRunBefore;
+    bool FirstRun => _app.IsSnapshot ? !_app.HasRunBefore : !_app.SetupDone;
 
     static bool MicOk(SetupInputs? inputs) => inputs?.Mic == Microphone.State.Allowed;
 
@@ -888,6 +888,7 @@ sealed class OnboardingWindow : Window
     {
         AddWords();
         StartupEntry.Set(_startAtSignIn);
+        if (!_snapshot) _app.Prefs.SetupCompleted = true;
         Close();
     }
 }

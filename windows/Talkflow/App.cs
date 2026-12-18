@@ -191,6 +191,8 @@ sealed class App : Application
         _store = new DeviceStore(Paths.DeviceFile);
         Prefs = new WindowsPrefs();
         Ui.ApplyLook(Settings.WindowLook);
+        // An upgrading user already had settings.json, so setup counts as done; a first run writes false, so closing setup early keeps it false.
+        if (Prefs.SetupCompleted is null) Prefs.SetupCompleted = HasRunBefore;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
         {
             if (e.Category != Microsoft.Win32.UserPreferenceCategory.General) return;
@@ -248,7 +250,9 @@ sealed class App : Application
         count.Start();
 
         _ = StartEngine();
-        if (NeedsSetup || !HasRunBefore) ShowOnboarding();
+        bool needsSetup = NeedsSetup;
+        _setupNeeded = needsSetup;
+        if (needsSetup || !SetupDone) ShowOnboarding();
         else if (!background) ShowWindow();
     }
 
@@ -261,6 +265,7 @@ sealed class App : Application
         Settings.BackUp();
         Stats = new StatsStore(Paths.StatsFile);
         Prefs = new WindowsPrefs();
+        Prefs.SetupCompleted = hasRunBefore;
         ModelDownload = new ModelDownload(this);
     }
 
@@ -314,7 +319,22 @@ sealed class App : Application
         Microphone.Check() != Microphone.State.Allowed || !SpeechEngine.EngineInstalled || !SpeechEngine.Small.ModelIsComplete;
 
     /// <summary>What the UI shows: <see cref="NeedsSetup"/>, unless --snapshots pins it.</summary>
-    public bool SetupNeeded => SetupNeededOverride ?? NeedsSetup;
+    public bool SetupNeeded => SetupNeededOverride ?? _setupNeeded;
+
+    bool _setupNeeded;
+
+    /// <summary>Setup was finished once (the Done button); false after a first run that was closed early.</summary>
+    public bool SetupDone => Prefs.SetupCompleted == true;
+
+    /// <summary>Asks Windows again off the UI thread; when the answer changed, the tray and an open app window follow.</summary>
+    public async void RefreshSetupNeeded()
+    {
+        bool needed = await Task.Run(() => NeedsSetup);
+        if (needed == _setupNeeded) return;
+        _setupNeeded = needed;
+        Tray?.Refresh();
+        _dashboard?.Refresh();
+    }
 
     /// <summary>
     /// Starts small.en (and the final-pass model when wanted). Safe to call
@@ -609,7 +629,11 @@ sealed class App : Application
         if (_onboarding is null)
         {
             _onboarding = new OnboardingWindow(this);
-            _onboarding.Closed += (_, _) => _onboarding = null;
+            _onboarding.Closed += (_, _) =>
+            {
+                _onboarding = null;
+                RefreshSetupNeeded();
+            };
         }
         Bring(_onboarding);
     }
