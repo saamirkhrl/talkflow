@@ -218,7 +218,7 @@ export function NoteTaker() {
                 <span id="notes-title">Every meeting, written up.</span>
               </SectionTitle>
               <p className="mt-2 text-[clamp(14px,1.15vw,16px)] text-white/75">
-                Transcribed on your Mac. Notes and answers with your own AI key.
+                Mac only for now. Transcribed on your Mac, with notes and answers from your own AI key.
               </p>
             </div>
             <Steps step={step} />

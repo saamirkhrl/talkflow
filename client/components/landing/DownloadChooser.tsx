@@ -4,7 +4,7 @@ import { Download, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLenis } from "lenis/react";
 import { cn } from "@/lib/cn";
-import { BUILDS, REPO_URL, type BuildId, WINDOWS_LEGACY } from "./content";
+import { BUILDS, REPO_URL, WINDOWS_AVAILABLE, WINDOWS_DOWNLOAD_PATH, type BuildId } from "./content";
 import { InstallCommand } from "./DownloadCta";
 import { GlassSky } from "./GlassSky";
 
@@ -39,6 +39,7 @@ async function detectArch(): Promise<Arch> {
 }
 
 // The Mac download page: Apple Silicon or Intel, with the chips each is for.
+// (Windows has one build, so its Download buttons download it directly.)
 export function DownloadChooser() {
   const [arch, setArch] = useState<Arch>(null);
   const steps = useRef<HTMLDialogElement>(null);
@@ -102,9 +103,16 @@ export function DownloadChooser() {
           })}
         </div>
 
+        {WINDOWS_AVAILABLE && (
+          <p className="mt-8 text-[15px]">
+            <a href={WINDOWS_DOWNLOAD_PATH} className="underline decoration-1 underline-offset-[3px] hover:decoration-2">
+              Download for Windows instead
+            </a>
+          </p>
+        )}
+
         <AfterDownload />
         <StepsDialog ref={steps} onClose={() => lenis?.start()} />
-        <Legacy />
       </div>
     </main>
   );
@@ -265,27 +273,6 @@ function AfterDownload() {
           <InstallCommand />
         </div>
       </div>
-    </section>
-  );
-}
-
-// The Windows app is no longer updated, but its last release still works.
-function Legacy() {
-  return (
-    <section aria-labelledby="legacy" className="mt-14 border-t border-line pt-12">
-      <h2 id="legacy" className="font-serif text-[clamp(28px,4vw,38px)] leading-[1.1] font-normal tracking-[-0.01em]">
-        Legacy
-      </h2>
-      <p className="mt-3 max-w-[60ch] text-[16px] leading-relaxed text-graphite">
-        talkflow {WINDOWS_LEGACY.version} for Windows still works on Windows 10 (version 1809) and 11, Arm PCs included.
-        It isn&apos;t up to date: it no longer gets updates, so it doesn&apos;t have newer features like meeting notes.
-      </p>
-      <a
-        href={WINDOWS_LEGACY.path}
-        className="mt-6 inline-flex items-center gap-2 rounded-full border border-line px-5 py-2.5 text-[15px] font-medium text-ink transition-colors hover:bg-ink/[0.03]"
-      >
-        <Download size={16} aria-hidden="true" /> Download for Windows ({WINDOWS_LEGACY.version})
-      </a>
     </section>
   );
 }
