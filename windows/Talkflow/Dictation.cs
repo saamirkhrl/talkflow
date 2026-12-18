@@ -25,6 +25,15 @@ namespace Talkflow;
 /// (ScreenContext), and every request to the speech engine is awaited. Each
 /// phase logs its steps with timings (StepLog), and every failure is said on
 /// the pill instead of the dictation silently vanishing.
+///
+/// Hands-free (a double tap of the shortcut, or <see cref="StartHandsFree"/>)
+/// is the same dictation with the keys up: the shortcut's listener decides
+/// when it starts and ends (Talkflow.Core.HandsFree); here it only means a
+/// hint above the pill, and a watchdog that leaves it alone.
+///
+/// A release pass can answer after the next dictation began (a double tap's
+/// first tap always does). It then leaves the pill and the tray to the new
+/// one: every "take the pill down" below is skipped while a hold records.
 /// </summary>
 sealed class Dictation
 {
@@ -42,6 +51,12 @@ sealed class Dictation
     const int TailMs = 250;
     /// <summary>A preview slower than this pauses the live caption for the rest of the hold (a slow PC).</summary>
     const double PreviewBudgetSeconds = 2.5;
+    /// <summary>
+    /// Longer than the slowest release path. If a release pass has not answered by then, the pill is taken
+    /// down anyway instead of staying on screen; the text still goes in when it answers (Dictation.swift
+    /// releaseWatchdog, 60 s).
+    /// </summary>
+    const double ReleaseWatchdogSeconds = 60;
 
     bool _recording;
     /// <summary>Finishes under way: a hold's transcription can still run when the next hold has begun.</summary>
@@ -64,8 +79,28 @@ sealed class Dictation
     int _previews;
     double _slowestPreview;
     (string Text, string? Process)? _lastInsert;
+    /// <summary>A hands-free dictation is running: the hint is up and the keys are not expected to be held.</summary>
+    bool _handsFree;
+    /// <summary>This dictation was hands-free and that ended; an Interrupted now is Esc (or a key with the shortcut) cancelling it.</summary>
+    bool _handsFreeEnded;
+    /// <summary>Bumped when a release pass starts and when it answers; the release watchdog only acts on its own.</summary>
+    int _releaseToken;
 
     public bool IsRecording => _recording;
+
+    /// <summary>A hands-free dictation is running (for the tray: Start dictation becomes Finish dictation).</summary>
+    public bool HandsFree => _app.Hotkey.IsHandsFree;
+
+    /// <summary>
+    /// The tray's "Start dictation": dictates hands-free until the shortcut is pressed again, Esc cancels,
+    /// or <see cref="FinishHandsFree"/>. Does nothing while a hold or a hands-free dictation is running.
+    /// The text goes to the app that has the keyboard when it starts, so call it once the tray's menu
+    /// has given the foreground back.
+    /// </summary>
+    public void StartHandsFree() => _app.Hotkey.StartHandsFree();
+
+    /// <summary>The tray's "Finish dictation": types a hands-free dictation, as pressing the shortcut does.</summary>
+    public void FinishHandsFree() => _app.Hotkey.FinishHandsFree();
 
     /// <summary>A hold is being recorded or its text is still being worked out: not a moment to time or start a model.</summary>
     public bool InFlight => _recording || _finishing > 0;
@@ -86,11 +121,44 @@ sealed class Dictation
         });
         _preview = new DispatcherTimer(TimeSpan.FromSeconds(0.7), DispatcherPriority.Normal, (_, _) => TickPreview(), app.Dispatcher) { IsEnabled = false };
         _starting = new DispatcherTimer(TimeSpan.FromMilliseconds(StartingPillMs), DispatcherPriority.Normal, (_, _) => ShowStarting(), app.Dispatcher) { IsEnabled = false };
-        // A key-up Windows never delivered (the lock screen) must not leave a hold running.
+        // A key-up Windows never delivered (the lock screen) must not leave a hold running. The listener
+        // ends it as the key-up would have (a hands-free dictation runs on with the keys up); one the
+        // listener no longer knows about is finished here.
         _watchdog = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) =>
         {
-            if (_recording && !_app.Hotkey.IsPhysicallyHeld()) Finish();
+            if (_recording && !_app.Hotkey.Resync()) Finish();
         }, app.Dispatcher) { IsEnabled = false };
+        _app.Hotkey.HandsFreeChanged += OnHandsFreeChanged;
+        _app.Hotkey.DoubleTapEnabled = _app.Settings.DoubleTapHandsFree;
+        _app.Settings.Changed += () => _app.Hotkey.DoubleTapEnabled = _app.Settings.DoubleTapHandsFree;
+    }
+
+    /// <summary>
+    /// Hands-free began or ended; always after the Pressed that began it. The hint lasts exactly as long
+    /// as hands-free does (AppDelegate.swift, onHandsFreeChange).
+    /// </summary>
+    void OnHandsFreeChanged(bool on)
+    {
+        if (on)
+        {
+            if (!_recording)
+            {
+                // Begin said why it could not record (no microphone, the engine starting); a hands-free
+                // dictation with nothing recording would only swallow the next press of the shortcut.
+                Log.Write("hands-free: not started, nothing is recording");
+                _app.Hotkey.CancelHandsFree();
+                return;
+            }
+            _handsFree = true;
+            Log.Write("hands-free: on");
+            _app.Overlay.ShowHint($"Hands-free. Press {_app.Hotkey.Spec.Describe()} to finish, Esc to cancel.");
+            return;
+        }
+        if (!_handsFree) return;
+        _handsFree = false;
+        _handsFreeEnded = true;
+        Log.Write("hands-free: off");
+        _app.Overlay.HideHint();
     }
 
     public void Begin()
@@ -132,6 +200,7 @@ sealed class Dictation
 
         _recording = true;
         Activity++;
+        _handsFreeEnded = false;
         _heard = false;
         _startingShown = false;
         _startedAt = DateTime.UtcNow;
@@ -185,7 +254,7 @@ sealed class Dictation
     }
 
     /// <summary>Ends a hold without inserting anything (another shortcut was pressed, or the microphone failed).</summary>
-    public void Abandon() => Abandon("another key was pressed with the shortcut");
+    public void Abandon() => Abandon(_handsFreeEnded ? "hands-free was cancelled (Esc, or another key with the shortcut)" : "another key was pressed with the shortcut");
 
     void Abandon(string why)
     {
@@ -201,6 +270,19 @@ sealed class Dictation
     {
         if (!_recording) return;
         _finishing++;
+        // The safety net for a release pass that never answers (4a6eb89 on the Mac): the pill comes down
+        // anyway after ReleaseWatchdogSeconds. Only the latest release's net acts.
+        int token = ++_releaseToken;
+        DispatcherTimer? net = null;
+        net = new DispatcherTimer(TimeSpan.FromSeconds(ReleaseWatchdogSeconds), DispatcherPriority.Normal, (_, _) =>
+        {
+            net!.Stop();
+            if (_releaseToken != token) return;
+            _releaseToken++;
+            Log.Write($"release pass never answered in {ReleaseWatchdogSeconds:F0}s; pill taken down");
+            Dismiss();
+        }, _app.Dispatcher);
+        net.Start();
         try
         {
             await FinishHold();
@@ -215,6 +297,8 @@ sealed class Dictation
         }
         finally
         {
+            net.Stop();
+            if (_releaseToken == token) _releaseToken++;
             _finishing--;
             Activity++;
         }
@@ -227,6 +311,9 @@ sealed class Dictation
         StopTimers();
         double duration = _startedAt is { } start ? (DateTime.UtcNow - start).TotalSeconds : 0;
         _startedAt = null;
+        // The pill stays up until the text is in; a spinning ring shows it is working. Not for a tap, which
+        // is dropped in a moment (the first tap of a double tap among them).
+        if (duration >= HoldCheck.MinHoldSeconds) _app.Overlay.ShowFinishing();
         steps.Next("stop recorder");
         var capture = await _recorder.Stop(TailMs);
         var wav = capture.Wav;
@@ -255,9 +342,8 @@ sealed class Dictation
             return;
         }
 
-        steps.Next("pill");
-        _app.Tray.SetState(TrayState.Processing);
-        _app.Overlay.ShowWorking();
+        steps.Next("tray");
+        if (!_recording) _app.Tray.SetState(TrayState.Processing);
         steps.Next("transcribe");
         var (result, failure) = await TranscribeFinal(wav, duration);
         if (result is null)
@@ -343,7 +429,9 @@ sealed class Dictation
             ScheduleVocabularyCheck();
         }
         if (_recording && !_liveTyping) _field.Reset();
-        _app.Overlay.Hide();
+        // A new hold that began while this one finished owns the pill now: hiding it here left that hold's
+        // caption floating on its own, still updating, with no pill.
+        if (!_recording) _app.Overlay.Hide();
         KeyboardWriter.WhenDrained(() => _app.Dispatcher.BeginInvoke(() => { if (!_recording) _app.Tray.SetState(TrayState.Idle); }));
         return outcome;
     }
@@ -541,8 +629,14 @@ sealed class Dictation
         _starting.Stop();
     }
 
+    /// <summary>
+    /// Takes the pill down and the tray back to idle, unless a newer hold is recording: a release pass
+    /// that finds nothing can answer after the user started the next dictation (the first tap of a
+    /// double tap always does), and must not take that one's pill away.
+    /// </summary>
     void Dismiss()
     {
+        if (_recording) return;
         _app.Tray.SetState(TrayState.Idle);
         _app.Overlay.Hide();
     }

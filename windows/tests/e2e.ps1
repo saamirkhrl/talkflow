@@ -10,8 +10,12 @@
 # app accepts only in this test (TALKFLOW_TEST_INJECTED_KEYS). See
 # windows/Talkflow/TestHooks.cs.
 #
-# Three dictations:
+# The dictations:
 #   1. into Notepad (another app), letting go of Win first;
+#      1b. hands-free: a double tap, the WAV "spoken" with the keys up, a tap
+#          to finish; the text arrives and the pill goes;
+#      1c. a tap just before a normal hold: the hold ends on release like any
+#          other (hands-free goes on and off again), nothing keeps recording;
 #   2. into talkflow's own setup window, the "Try it" box, letting go of Ctrl
 #      first (talkflow reading and typing into its own window);
 #   3. into Notepad again with "type while speaking" on;
@@ -182,7 +186,10 @@ function OpenNotepad($name) {
 # at the end (see there) instead of failing at once.
 # $expectLog / $rejectLog: patterns that must / must not match a talkflow.log
 # line written during the dictation.
-function Dictate([string] $label, [IntPtr] $hwnd, [scriptblock] $read, [string] $releaseFirst, [bool] $intoNotepad = $false, [string[]] $expectLog = @(), [string[]] $rejectLog = @()) {
+# $mode: 'hold' (press and hold); 'tap-then-hold' (a quick tap first, then the
+# hold, inside the double-tap window); 'hands-free' (a double tap, the keys up
+# while "speaking", then one tap to finish; $releaseFirst is not used).
+function Dictate([string] $label, [IntPtr] $hwnd, [scriptblock] $read, [string] $releaseFirst, [bool] $intoNotepad = $false, [string[]] $expectLog = @(), [string[]] $rejectLog = @(), [string] $mode = 'hold') {
     Say "=== $label ==="
     CloseIntruders
     Write-Host "visible windows:"; Write-Host ([E2e]::ListWindows())
@@ -202,27 +209,41 @@ function Dictate([string] $label, [IntPtr] $hwnd, [scriptblock] $read, [string] 
     $holdSeconds = [Math]::Ceiling($script:wavSeconds) + 1.5
     $slowest = 0; $unanswered = 0; $overlaySeen = $false
 
-    [void][E2e]::Press([E2e]::VK_LCONTROL, $false)
-    Start-Sleep -Milliseconds 60
-    $sent = [E2e]::Press([E2e]::VK_LWIN, $false)
-    Say "holding Ctrl + Win (SendInput accepted $sent) for $holdSeconds s"
+    $keysUpWhileSpeaking = $false
+    if ($mode -eq 'hands-free') {
+        [E2e]::DoubleTapShortcut(80, 100)
+        Say "double-tapped Ctrl + Win; keys up, hands-free for $holdSeconds s"
+    } elseif ($mode -eq 'tap-then-hold') {
+        [E2e]::TapThenPress(80, 100)
+        Say "tapped Ctrl + Win, then holding it for $holdSeconds s"
+    } else {
+        [void][E2e]::Press([E2e]::VK_LCONTROL, $false)
+        Start-Sleep -Milliseconds 60
+        $sent = [E2e]::Press([E2e]::VK_LWIN, $false)
+        Say "holding Ctrl + Win (SendInput accepted $sent) for $holdSeconds s"
+    }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $shot = $false
     while ($watch.Elapsed.TotalSeconds -lt $holdSeconds) {
         $answer = [E2e]::SlowestAnswer($process.Id, 5000)
         if ($answer -eq -1) { $unanswered++ } elseif ($answer -gt $slowest) { $slowest = $answer }
         if (OverlayVisible $process) { $overlaySeen = $true }
+        if ($mode -eq 'hands-free' -and -not ([E2e]::IsDown([E2e]::VK_LWIN) -or [E2e]::IsDown([E2e]::VK_LCONTROL))) { $keysUpWhileSpeaking = $true }
         if (-not $shot -and $watch.Elapsed.TotalSeconds -gt 4) {
             [E2e]::Screenshot((Join-Path $Out "$label-holding.png")); $shot = $true
         }
         Start-Sleep -Milliseconds 200
     }
-    if ($releaseFirst -eq 'ctrl') {
+    if ($mode -eq 'hands-free') {
+        [E2e]::TapShortcut(80)
+        Say "tapped Ctrl + Win to finish hands-free"
+    } elseif ($releaseFirst -eq 'ctrl') {
         [void][E2e]::Press([E2e]::VK_LCONTROL, $true); Start-Sleep -Milliseconds 60; [void][E2e]::Press([E2e]::VK_LWIN, $true)
+        Say "released ($releaseFirst first)"
     } else {
         [void][E2e]::Press([E2e]::VK_LWIN, $true); Start-Sleep -Milliseconds 60; [void][E2e]::Press([E2e]::VK_LCONTROL, $true)
+        Say "released ($releaseFirst first)"
     }
-    Say "released ($releaseFirst first)"
     Start-Sleep -Milliseconds 800
     # Letting go of Win alone opens Start; talkflow must prevent that.
     $front = [E2e]::GetForegroundWindow()
@@ -273,6 +294,7 @@ function Dictate([string] $label, [IntPtr] $hwnd, [scriptblock] $read, [string] 
     if ($stalls.Count -gt 0) { Fail "${label}: talkflow.log reports $($stalls.Count) UI stall line(s)" }
     if (-not $copiedInstead -and $clipboard -ne $sentinel) { Fail "${label}: the clipboard was not put back after the dictation: [$clipboard]" }
     if (-not $overlaySeen) { Fail "${label}: the pill was never on screen while the keys were held" }
+    if ($mode -eq 'hands-free' -and -not $keysUpWhileSpeaking) { Fail "${label}: the keys were never up during the hands-free dictation" }
     if ($overlayAfter) { Fail "${label}: the pill was still on screen after the dictation" }
     if ($stuck) { Fail "${label}: keys still logically down after release: $($stuck -join ', ')" }
     if ($startOpened) { Fail "${label}: another window (the Start menu?) came to the front when the keys were released" }
@@ -389,6 +411,18 @@ try {
     # 1. Notepad.
     $note1 = OpenNotepad 'pass1'
     Dictate 'notepad' $note1 { ReadText $note1 } 'win' $true
+
+    # 1b. Hands-free: double tap, "speak" with the keys up, tap to finish.
+    $script:slowestAfter = 0; $script:unansweredAfter = 0
+    $noteHf = OpenNotepad 'handsfree'
+    Dictate 'hands-free' $noteHf { ReadText $noteHf } 'win' $true `
+        @('discarded as an accidental tap', 'hands-free: on', 'hands-free: off') @('hold abandoned', 'hands-free: not started') 'hands-free'
+
+    # 1c. A tap just before a normal hold: a long second press is a hold, and ends on release.
+    $script:slowestAfter = 0; $script:unansweredAfter = 0
+    $noteTap = OpenNotepad 'tapthenhold'
+    Dictate 'tap-then-hold' $noteTap { ReadText $noteTap } 'win' $true `
+        @('discarded as an accidental tap', 'hands-free: on', 'hands-free: off') @('hold abandoned') 'tap-then-hold'
 
     # 2. talkflow's own setup window, the "Try it" box.
     $script:slowestAfter = 0; $script:unansweredAfter = 0
