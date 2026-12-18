@@ -11,10 +11,16 @@ namespace Talkflow;
 /// <summary>
 /// The whole dictation pipeline (Dictation.swift). Runs on the UI thread.
 ///
-/// While the shortcut is held, audio is captured and every 0.7 s the whole
-/// buffer is transcribed and shown in the overlay caption. On release the
-/// final transcript is rendered once, fully corrected, and typed into the
-/// focused field in one go, so nothing is ever typed and then deleted.
+/// While the shortcut is held, audio is captured and every 0.7 s it is
+/// transcribed and shown in the overlay caption. On release the final
+/// transcript is rendered once, fully corrected, and typed into the focused
+/// field in one go, so nothing is ever typed and then deleted.
+///
+/// A long hold is cut at a pause into settled pieces, each transcribed once
+/// (Talkflow.Core.HoldSession, from LongHold.swift): live updates and the
+/// release pass send only the unsettled tail, so no request grows with the
+/// hold, and the first update after a settle re-anchors StreamCommit by
+/// content (Rebase) before anything more is committed.
 ///
 /// With "type while speaking" on, the words that two transcripts agree on are
 /// typed as you speak (StreamCommit), and the field is brought in line with
@@ -74,7 +80,11 @@ sealed class Dictation
     WritingStyle _style = WritingStyle.Formal;
     ScreenContext.Snapshot? _context;
     int _holdNumber;
-    bool _previewInFlight;
+    /// <summary>The hold in progress's transcription (settled pieces and the live tail); null between holds.</summary>
+    HoldSession? _session;
+    /// <summary>A settle replaced the front of the text: the next updates re-anchor the commit point first.</summary>
+    bool _pendingRebase;
+    int _rebaseAttempts;
     bool _previewsPaused;
     int _previews;
     double _slowestPreview;
@@ -214,11 +224,14 @@ sealed class Dictation
         _previewsPaused = !_app.LivePreviews;
         _previews = 0;
         _slowestPreview = 0;
+        _pendingRebase = false;
+        _rebaseAttempts = 0;
         steps.Next("focus");
         _target = FocusTarget.Current();
 
         steps.Next("start recorder");
         _recorderHold = _recorder.Start(); // returns at once; the device opens on the microphone thread
+        _session = NewSession();
         _starting.Start();
         steps.Next("tray");
         _app.Tray.SetState(TrayState.Recording);
@@ -261,6 +274,8 @@ sealed class Dictation
         if (!_recording) return;
         _recording = false;
         StopTimers();
+        _session?.Stop();
+        _session = null;
         _ = _recorder.Stop();
         Dismiss();
         Log.Write($"hold abandoned: {why}");
@@ -309,6 +324,11 @@ sealed class Dictation
         var steps = new StepLog("finish");
         _recording = false;
         StopTimers();
+        // Live work ends with the hold; the release pass below keeps its own reference to the session, so a
+        // new hold taking _session cannot stop this one from answering.
+        var session = _session;
+        _session = null;
+        session?.Stop();
         double duration = _startedAt is { } start ? (DateTime.UtcNow - start).TotalSeconds : 0;
         _startedAt = null;
         // The pill stays up until the text is in; a spinning ring shows it is working. Not for a tap, which
@@ -345,12 +365,12 @@ sealed class Dictation
         steps.Next("tray");
         if (!_recording) _app.Tray.SetState(TrayState.Processing);
         steps.Next("transcribe");
-        var (result, failure) = await TranscribeFinal(wav, duration);
+        var (result, failure) = await TranscribeFinal(wav, duration, session, capture.Samples);
+        if (failure?.EngineDown == true) _app.EngineLost();
         if (result is null)
         {
             Dismiss();
             _app.Overlay.ShowError("Could not transcribe: " + (failure?.Message ?? "no answer"));
-            if (failure?.EngineDown == true) _app.EngineLost();
             steps.End($"failed after {duration:F1}s of audio ({_previews} previews, slowest {_slowestPreview:F1}s): {failure?.Message}");
             return;
         }
@@ -469,7 +489,27 @@ sealed class Dictation
 
     string Prompt => ScreenText.Prompt(Transcriber.VocabularyPrompt, Array.Empty<string>(), _app.Settings.LearnedWords);
 
-    async Task<(Transcriber.Result? Result, Transcriber.Failure? Failure)> TranscribeFinal(byte[] wav, double duration)
+    /// <summary>small.en for one of a session's requests, with its timeout (HoldSession.Timeout).</summary>
+    static async Task<HoldSession.Answer?> SmallTranscribe(byte[] wav, string prompt, HoldSession.RequestKind kind, double seconds)
+    {
+        var (result, _) = await Transcriber.Transcribe(wav, SpeechEngine.Small.InferenceUrl, HoldSession.Timeout(kind, seconds), prompt);
+        return result is null ? null : new HoldSession.Answer(result.Text, result.Elapsed, result.Segments);
+    }
+
+    HoldSession NewSession()
+    {
+        var session = new HoldSession(_recorder, () => Prompt, SmallTranscribe);
+        session.Settled += (piece, tail, reason) => Log.Write($"settled {piece:F1}s of a {tail:F1}s tail ({reason})");
+        return session;
+    }
+
+    /// <summary>
+    /// The final text. OpenAI and the accurate final pass get the whole recording, as before; small.en (the
+    /// default, and the fallback for both) gets the session's release pass: only the unsettled tail, joined
+    /// to the text of the pieces settled during the hold. A failure can come with a result: the settled text,
+    /// when the tail's request failed.
+    /// </summary>
+    async Task<(Transcriber.Result? Result, Transcriber.Failure? Failure)> TranscribeFinal(byte[] wav, double duration, HoldSession? session, short[] samples)
     {
         var prompt = Prompt;
         if (_app.Settings.UseOpenAITranscription && ApiKeys.Has(ApiKeys.Provider.OpenAI))
@@ -495,35 +535,63 @@ sealed class Dictation
             Log.Write($"final-pass model did not answer within {budget.TotalSeconds:F1}s, falling back to small.en");
         }
         // Longer recordings take longer, most of all on a slow PC.
-        return await Transcriber.Transcribe(wav, SpeechEngine.Small.InferenceUrl, TimeSpan.FromSeconds(20 + 2 * duration), prompt);
+        if (session is null) return await Transcriber.Transcribe(wav, SpeechEngine.Small.InferenceUrl, TimeSpan.FromSeconds(20 + 2 * duration), prompt);
+        Transcriber.Failure? failure = null;
+        var final = await session.Finish(samples, async (tail, tailPrompt, kind, seconds) =>
+        {
+            var (result, why) = await Transcriber.Transcribe(tail, SpeechEngine.Small.InferenceUrl, HoldSession.Timeout(kind, seconds), tailPrompt);
+            failure = why;
+            return result is null ? null : new HoldSession.Answer(result.Text, result.Elapsed, result.Segments);
+        });
+        if (session.SettledSamples > 0) Log.Write($"release pass: {final.How}");
+        return (final.Result is { } answer ? new Transcriber.Result(answer.Text, answer.Elapsed, answer.Segments) : null, failure);
     }
 
     async void TickPreview()
     {
-        if (!_recording || _previewInFlight || _previewsPaused || _recorder.DurationSeconds < 0.5) return;
-        if (_recorder.SnapshotForPreview() is not { } snapshot) return; // nothing but a cold start so far
-        _previewInFlight = true;
+        if (!_recording || _previewsPaused || _session is not { } session || session.InFlight) return;
         int hold = _holdNumber;
         // No short timeout: whisper-server finishes a request even after the
         // client gives up, so an abandoned preview would only queue the next
-        // one, and the final text, behind it. One preview at a time, always
-        // waited for.
-        var (result, _) = await Transcriber.Transcribe(snapshot, SpeechEngine.Small.InferenceUrl, TimeSpan.FromSeconds(120), Prompt);
-        _previewInFlight = false;
-        if (hold != _holdNumber) return;
-        _previews++;
-        if (result is not null)
+        // one, and the final text, behind it. One request at a time (the
+        // session's), always waited for. A tick either settles a piece of a
+        // long hold or updates the caption from the unsettled tail.
+        var update = await session.Tick();
+        if (hold != _holdNumber || session != _session) return;
+        if (update.Kind == HoldSession.RequestKind.Tick)
         {
-            _slowestPreview = Math.Max(_slowestPreview, result.Elapsed);
-            if (result.Elapsed > PreviewBudgetSeconds && !_previewsPaused)
+            _previews++;
+            if (update.Elapsed is { } elapsed)
             {
-                // The caption is a nicety; the final text must not wait behind it.
-                _previewsPaused = true;
-                Log.Write($"live caption paused for this hold: a preview took {result.Elapsed:F1}s");
+                _slowestPreview = Math.Max(_slowestPreview, elapsed);
+                if (elapsed > PreviewBudgetSeconds && !_previewsPaused)
+                {
+                    // The caption is a nicety; the final text must not wait behind it.
+                    _previewsPaused = true;
+                    Log.Write($"live caption paused for this hold: a preview took {elapsed:F1}s");
+                }
             }
         }
-        if (!_recording || result is null || Transcript.IsPlaceholder(result.Text)) return;
-        var rendered = Render.Text(result.Text, _leadingSpace, structure: false, style: _style);
+        if (!_recording || update.Hypothesis is not { } raw) return;
+        var rendered = Render.Text(raw, _leadingSpace, structure: false, style: _style);
+        if (update.AfterSettle)
+        {
+            _pendingRebase = true;
+            _rebaseAttempts = 0;
+        }
+        if (_pendingRebase)
+        {
+            // A settle replaced the front of the text: the commit point is found again by content (accepted
+            // at the third try) before anything more is committed (Dictation.swift handleHypothesis).
+            _rebaseAttempts++;
+            if (_stream.Rebase(rendered, force: _rebaseAttempts >= 3)) _pendingRebase = false;
+            if (!_liveTyping)
+            {
+                var (caption, dim) = Render.CaptionParts(_stream.Committed, rendered);
+                _app.Overlay.ShowCaption(caption, dim);
+            }
+            return;
+        }
         if (!_liveTyping)
         {
             _stream.Advance(rendered);

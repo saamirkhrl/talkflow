@@ -125,3 +125,16 @@ Desktop. It has no dictated text.
     says what could not be read instead of hiding the others, and "speed on this
     PC" has the thread count, the speed tests, the final-pass verdict, the
     microphone keep-open time and the last holds' decisions.
+20. **A long hold.** In Notepad, hold the shortcut (or double-tap for
+    hands-free) and read aloud for 2 to 3 minutes, pausing now and then. The
+    caption keeps up the whole time (it does not fall further behind as the
+    hold goes on), and the text arrives a few seconds after you let go, not
+    a minute later. Nothing is repeated or missing where you paused. Tray >
+    Report a problem: the log has "settled ... s of a ... s tail" lines during
+    the hold and a "release pass: N settled piece(s) ... and a ... s tail" line
+    at the end.
+21. **The first dictation after a break.** Leave talkflow alone for 3 minutes
+    or more, then dictate a short sentence. The pill appears at once and the
+    text arrives as fast as usual: the speech engine stays loaded between
+    dictations on Windows (Task Manager shows `whisper-server.exe` the whole
+    time).
