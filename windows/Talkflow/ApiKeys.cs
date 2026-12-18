@@ -16,6 +16,10 @@ static class ApiKeys
 
     static readonly object Gate = new();
     static readonly Dictionary<Provider, string> Cache = new();
+    static Dictionary<Provider, string>? _memory;
+
+    /// <summary>--snapshots only: keys live in memory; Credential Manager is never read or written.</summary>
+    internal static void UseMemoryStore() { lock (Gate) _memory = new(); }
 
     public static string Name(Provider provider) => provider == Provider.OpenAI ? "OpenAI" : "Anthropic";
 
@@ -25,6 +29,7 @@ static class ApiKeys
     {
         lock (Gate)
         {
+            if (_memory is not null) return _memory.TryGetValue(provider, out var kept) && kept.Length > 0 ? kept : null;
             if (Cache.TryGetValue(provider, out var cached)) return cached.Length == 0 ? null : cached;
             string value = "";
             if (Native.CredRead(Target(provider), Native.CRED_TYPE_GENERIC, 0, out var pointer))
@@ -54,6 +59,14 @@ static class ApiKeys
     public static bool Save(Provider provider, string value)
     {
         var trimmed = value.Trim();
+        lock (Gate)
+        {
+            if (_memory is not null)
+            {
+                _memory[provider] = trimmed;
+                return true;
+            }
+        }
         var bytes = Encoding.UTF8.GetBytes(trimmed);
         var blob = Marshal.AllocHGlobal(bytes.Length);
         try
@@ -87,6 +100,11 @@ static class ApiKeys
     {
         lock (Gate)
         {
+            if (_memory is not null)
+            {
+                _memory.Remove(provider);
+                return;
+            }
             Native.CredDelete(Target(provider), Native.CRED_TYPE_GENERIC, 0);
             Cache[provider] = "";
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -9,19 +10,29 @@ namespace Talkflow;
 enum TrayState { Idle, Recording, Processing }
 
 /// <summary>
-/// The notification-area icon and its menu: the app's only presence, since
-/// talkflow has no taskbar window (StatusBar.swift on the Mac).
+/// The notification-area icon and its menu (StatusBar.swift): left click opens
+/// the app window, right click shows the menu. talkflow has no taskbar window.
 /// </summary>
 sealed class TrayIcon : IDisposable
 {
     readonly App _app;
     readonly NotifyIcon _icon;
     readonly Icon _idle, _recording, _processing;
-    readonly ToolStripMenuItem _update;
+    readonly ContextMenuStrip _menu;
+    readonly ToolStripMenuItem _dictation, _update, _setup;
     readonly ToolStripMenuItem[] _styles;
-    readonly ToolStripMenuItem _hint;
+    /// <summary>The window that had the keyboard before the menu opened; "Start dictation" hands it back.</summary>
+    IntPtr _before;
+    bool _rememberedThisOpen;
+    /// <summary>The last balloon was the update one: clicking it opens Settings > About.</summary>
+    bool _balloonIsUpdate;
 
-    public TrayIcon(App app)
+    public TrayIcon(App app) : this(app, showIcon: true)
+    {
+    }
+
+    /// <summary>showIcon false: nothing is put in the notification area (--snapshots).</summary>
+    internal TrayIcon(App app, bool showIcon)
     {
         _app = app;
         using (var stream = typeof(TrayIcon).Assembly.GetManifestResourceStream("talkflow.ico")!)
@@ -29,16 +40,12 @@ sealed class TrayIcon : IDisposable
         _recording = WithDot(_idle, Color.FromArgb(0xE5, 0x48, 0x4D));
         _processing = WithDot(_idle, Color.FromArgb(0xF5, 0xA5, 0x24));
 
-        var menu = new ContextMenuStrip();
-        _hint = new ToolStripMenuItem { Enabled = false };
-        menu.Items.Add(_hint);
-        menu.Items.Add(new ToolStripSeparator());
-        _update = new ToolStripMenuItem("Update available", null, (_, _) => _app.InstallUpdate()) { Visible = false, Font = new Font(menu.Font, FontStyle.Bold) };
-        menu.Items.Add(_update);
-        menu.Items.Add("Open talkflow", null, (_, _) => _app.ShowDashboard());
-        menu.Items.Add("Settings", null, (_, _) => _app.ShowDashboard(settings: true));
-        menu.Items.Add("Setup...", null, (_, _) => _app.ShowOnboarding());
-        menu.Items.Add("Report a problem...", null, (_, _) => _app.ReportProblem());
+        _menu = new ContextMenuStrip { ShowItemToolTips = true };
+        _menu.Items.Add("Open talkflow", null, (_, _) => _app.ShowWindow());
+        _menu.Items.Add(new ToolStripSeparator());
+        _dictation = new ToolStripMenuItem("Start dictation", null, (_, _) => ToggleDictation());
+        _menu.Items.Add(_dictation);
+        _menu.Items.Add(new ToolStripSeparator());
 
         var style = new ToolStripMenuItem("Writing style");
         _styles = new ToolStripMenuItem[WritingStyles.All.Length];
@@ -48,31 +55,118 @@ sealed class TrayIcon : IDisposable
             _styles[i] = new ToolStripMenuItem(value.Title(), null, (_, _) => { _app.Settings.WritingStyle = value; Refresh(); });
             style.DropDownItems.Add(_styles[i]);
         }
-        menu.Items.Add(style);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Quit talkflow", null, (_, _) => _app.Quit());
-        menu.Opening += (_, _) => Refresh();
+        _menu.Items.Add(style);
+        _menu.Items.Add("Settings...", null, (_, _) => _app.ShowWindow(AppSection.Settings));
+        _menu.Items.Add(new ToolStripSeparator());
+        _update = new ToolStripMenuItem("Update", null, (_, _) => _app.ShowWindow(AppSection.Settings, SettingsGroup.About)) { Available = false };
+        _menu.Items.Add(_update);
+        _setup = new ToolStripMenuItem("Finish setup...", null, (_, _) => _app.ShowOnboarding()) { Available = false };
+        _menu.Items.Add(_setup);
+        _menu.Items.Add("Report a problem...", null, (_, _) => _app.ReportProblem());
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add("Quit talkflow", null, (_, _) => _app.Quit());
+        _menu.Opening += (_, _) =>
+        {
+            if (!_rememberedThisOpen) RememberForeground();
+            Refresh();
+        };
+        _menu.Closed += (_, _) => _rememberedThisOpen = false;
 
-        _icon = new NotifyIcon { Icon = _idle, Text = "talkflow", ContextMenuStrip = menu, Visible = true };
-        _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) _app.ShowDashboard(); };
-        _icon.BalloonTipClicked += (_, _) => _app.ShowDashboard();
+        _icon = new NotifyIcon { Icon = _idle, Text = "talkflow", ContextMenuStrip = _menu, Visible = showIcon };
+        _icon.MouseUp += (_, e) => { if (e.Button == MouseButtons.Right) RememberForeground(); };
+        _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) _app.ShowWindow(); };
+        _icon.BalloonTipClicked += (_, _) =>
+        {
+            if (_balloonIsUpdate) _app.ShowWindow(AppSection.Settings, SettingsGroup.About);
+            else _app.ShowWindow();
+        };
         Refresh();
     }
 
+    /// <summary>Remembers which window has the keyboard, unless it is one of talkflow's own.</summary>
+    void RememberForeground()
+    {
+        _rememberedThisOpen = true;
+        var window = Native.GetForegroundWindow();
+        _before = window != IntPtr.Zero && !IsOwnWindow(window) ? window : IntPtr.Zero;
+    }
+
+    static bool IsOwnWindow(IntPtr handle)
+    {
+        if (System.Windows.Application.Current is not { } app) return false;
+        foreach (System.Windows.Window window in app.Windows)
+            if (new System.Windows.Interop.WindowInteropHelper(window).Handle == handle) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Start dictation: the text goes to whichever window has the keyboard, and
+    /// the menu took it, so that window gets it back first, after the menu has closed.
+    /// Finish dictation needs no change of window.
+    /// </summary>
+    void ToggleDictation()
+    {
+        if (_app.HandsFreeActive)
+        {
+            _app.ToggleHandsFree();
+            return;
+        }
+        if (_before != IntPtr.Zero) Native.SetForegroundWindow(_before);
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            _app.Dispatcher.BeginInvoke(() => { if (!_app.HandsFreeActive) _app.ToggleHandsFree(); });
+        };
+        timer.Start();
+    }
+
+    /// <summary>Brings the items up to date with the app's state (the menu is rebuilt live, also when it opens).</summary>
     public void Refresh()
     {
-        _hint.Text = $"Hold {_app.Hotkey.Spec.Describe()} to dictate";
+        string shortcut = _app.ShortcutName;
+        bool active = _app.HandsFreeActive;
+        _dictation.Text = active ? "Finish dictation" : "Start dictation";
+        _dictation.ToolTipText = active
+            ? $"Types what you said, like pressing {shortcut} again."
+            : $"Dictates hands-free until you press {shortcut}. Double-tap {shortcut} does the same.";
         var current = _app.Settings.WritingStyle;
         for (int i = 0; i < _styles.Length; i++) _styles[i].Checked = WritingStyles.All[i] == current;
         if (_app.Updater.Available is { } release)
         {
             _update.Text = $"Update to {release.Version}...";
-            _update.Visible = true;
+            _update.Available = true;
         }
         else
         {
-            _update.Visible = false;
+            _update.Available = false;
         }
+        _setup.Available = _app.SetupNeeded;
+    }
+
+    /// <summary>
+    /// The menu as shown, one line per item: "-" for a separator, two spaces before a submenu item,
+    /// "[x] " before a checked one; hidden items left out, no leading, trailing or double separators.
+    /// </summary>
+    internal string Describe()
+    {
+        Refresh();
+        var lines = new List<string>();
+        foreach (ToolStripItem item in _menu.Items)
+        {
+            if (!item.Available) continue;
+            if (item is ToolStripSeparator)
+            {
+                if (lines.Count > 0 && lines[^1] != "-") lines.Add("-");
+                continue;
+            }
+            lines.Add(item.Text ?? "");
+            if (item is ToolStripMenuItem parent)
+                foreach (ToolStripItem child in parent.DropDownItems)
+                    lines.Add("  " + (child is ToolStripMenuItem { Checked: true } ? "[x] " : "") + child.Text);
+        }
+        while (lines.Count > 0 && lines[^1] == "-") lines.RemoveAt(lines.Count - 1);
+        return string.Join("\n", lines);
     }
 
     public void SetState(TrayState state)
@@ -81,8 +175,19 @@ sealed class TrayIcon : IDisposable
         _icon.Text = state switch { TrayState.Recording => "talkflow: listening", TrayState.Processing => "talkflow: writing", _ => "talkflow" };
     }
 
-    /// <summary>A Windows notification, shown once per new version.</summary>
-    public void Notify(string title, string text) => _icon.ShowBalloonTip(8000, title, text, ToolTipIcon.Info);
+    /// <summary>A Windows notification.</summary>
+    public void Notify(string title, string text)
+    {
+        _balloonIsUpdate = false;
+        _icon.ShowBalloonTip(8000, title, text, ToolTipIcon.Info);
+    }
+
+    /// <summary>The notification for a new version, shown once per version; clicking it opens Settings > About.</summary>
+    public void NotifyUpdate(string version)
+    {
+        _balloonIsUpdate = true;
+        _icon.ShowBalloonTip(8000, $"talkflow {version} is available", "Open talkflow to update. Nothing installs until you click Update.", ToolTipIcon.Info);
+    }
 
     static Icon WithDot(Icon source, Color color)
     {
