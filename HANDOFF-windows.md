@@ -17,3 +17,8 @@
    C:\Users\simra\tf-video (ffmpeg, email-16k.wav, chat-16k.wav, icons.ps1, shot.ps1),
    TALKFLOW_TEST_AUDIO + TALKFLOW_TEST_INJECTED_KEYS. Output goes to
    ~/Desktop/talkflow-windows-launch/ next to post.md.
+
+Late fix round (unreviewed, not merged here): branch wp/ui commit f0e1ce1 adds the
+tray foreground tracker, scroll restore on rebuilds, a saved setupCompleted flag and
+safer snapshot fonts/icon. Builds with 0 warnings and Core tests pass on the Mac; not run
+on Windows. Review it against b02d6ff, then merge into feat/windows-parity.
