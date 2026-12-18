@@ -29,6 +29,8 @@ sealed class WindowsPrefs : IInstallFlag, IFinalPassDefaultFlag
         [JsonPropertyName("finalPassOptInApplied")] public bool FinalPassOptInApplied { get; set; }
         /// <summary>Setup's Done button was pressed (null until the first launch decides it).</summary>
         [JsonPropertyName("setupCompleted")] public bool? SetupCompleted { get; set; }
+        /// <summary>The GitHub star notification was shown (StarPrompt); it is shown once ever.</summary>
+        [JsonPropertyName("starPromptAsked")] public bool StarPromptAsked { get; set; }
     }
 
     Data _data = new();
@@ -94,6 +96,16 @@ sealed class WindowsPrefs : IInstallFlag, IFinalPassDefaultFlag
         set
         {
             _data.SetupCompleted = value;
+            Save();
+        }
+    }
+
+    public bool StarPromptAsked
+    {
+        get => _data.StarPromptAsked;
+        set
+        {
+            _data.StarPromptAsked = value;
             Save();
         }
     }
