@@ -202,6 +202,16 @@ sealed class Updater
         }
     }
 
+    /// <summary>--snapshots only: puts the updater in a state without any network.</summary>
+    internal void Stage(Phase phase, Updates.Release? available = null, string? error = null, string? latest = null)
+    {
+        State = phase;
+        Available = available;
+        Error = error;
+        LatestVersion = latest;
+        Changed?.Invoke();
+    }
+
     void Fail(string message)
     {
         Error = message;
