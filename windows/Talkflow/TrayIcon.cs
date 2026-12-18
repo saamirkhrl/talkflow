@@ -120,7 +120,8 @@ sealed class TrayIcon : IDisposable
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            _app.ToggleHandsFree();
+            // The shortcut may have started dictation in the meantime; toggling then would end it.
+            if (!_app.HandsFreeActive) _app.ToggleHandsFree();
         };
         timer.Start();
     }
