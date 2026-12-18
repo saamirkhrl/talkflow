@@ -2,7 +2,8 @@
 
 Every talkflow release on GitHub carries a small JSON file,
 `talkflow-release.json`, that lists the builds attached to that release with
-their sha256 and size. The Mac app checks for updates by fetching one URL:
+their sha256 and size. Every app (macOS and Windows today, Linux later)
+checks for updates by fetching one URL:
 
 ```
 https://github.com/saamirkhrl/talkflow/releases/latest/download/talkflow-release.json
@@ -28,7 +29,10 @@ non-prerelease release, so the URL never changes.
         "installer": { "name": "talkflow-macos.dmg", "url": "...", "sha256": "<hex>", "size": 456 }
       }
     },
-    "windows": {},
+    "windows": {
+      "x64":   { "update": { "name": "talkflow-windows-x64-setup.exe", "...": "..." },
+                 "installer": { "name": "talkflow-windows-x64-setup.exe", "...": "..." } }
+    },
     "linux": {}
   }
 }
@@ -43,11 +47,9 @@ non-prerelease release, so the URL never changes.
 - Each asset entry has `name`, `url` (the GitHub download URL), `sha256`
   (lowercase hex) and `size` (bytes).
 - `update` is what an installed app downloads to update itself; `installer` is
-  what a new user downloads. On Linux they would be the same file.
+  what a new user downloads. On Windows and Linux they are the same file.
 - `macos`, `windows` and `linux` are always present, possibly empty. An arch
-  appears only when its asset is attached to that release. talkflow is
-  Mac-only, so `windows` is always the empty object: old Windows installs
-  read it, find no entry and stop finding updates instead of breaking.
+  appears only when its asset is attached to that release.
 - Apps ignore platforms, arches and keys they do not know.
 
 ### Asset names
@@ -59,6 +61,7 @@ The names are fixed. The website links to
 |---|---|---|
 | `talkflow-macos.zip` | macos / universal | update |
 | `talkflow-macos.dmg` | macos / universal | installer |
+| `talkflow-windows-x64-setup.exe` | windows / x64 | update, installer |
 | `talkflow-linux-x64.AppImage` | linux / x64 | update, installer (reserved) |
 | `talkflow-linux-arm64.AppImage` | linux / arm64 | update, installer (reserved) |
 
@@ -77,6 +80,13 @@ Any other asset on a release (and the manifest itself) is left out.
   app checks the downloaded zip's sha256 against the expected one and refuses
   to install on a mismatch ("The download did not match the release's
   checksum, so it was not installed").
+- **Windows** reads `platforms.windows.x64.update`. Windows ships one build,
+  x64, for every PC; Windows on Arm runs it through emulation. There is no
+  arm64 build. (Releases up to 0.1.4 may also carry
+  `talkflow-windows-arm64-setup.exe`; nothing reads it now.) Releases made
+  while talkflow was Mac-only carry no Windows installer, so their manifests
+  have an empty `windows` object; a Windows app that finds no entry has no
+  update.
 - **Linux**, when it exists, reads `platforms.linux.<arch>.update`.
 
 ### When the Mac app checks
@@ -122,15 +132,19 @@ attached now.
 Three things run it:
 
 1. `release.sh` runs it with `--upload` right after `gh release create`, so a
-   Mac-only release has a manifest immediately. If that step fails, the
-   release stays published and the script prints the command to rerun.
+   release has a manifest with the Mac files immediately. If that step fails,
+   the release stays published and the script prints the command to rerun.
 2. `.github/workflows/release-manifest.yml` runs it with `--upload`:
-   - on `release: published` (`release.sh` attaches the Mac files when it
-     creates the release, so they are all there);
+   - on `release: published`;
+   - on `workflow_run`, when the workflow named `Windows` completes
+     successfully (that workflow attaches the Windows installer to an
+     existing release, minutes after the Mac assets). It uses the run's tag
+     (`head_branch`) when that is a release tag, otherwise the latest
+     release;
    - by hand: Actions > Release manifest > Run workflow, with a `tag`.
    The job has `contents: write` only; the workflow's default is no
-   permissions. Runs are serialized. GitHub only triggers `release`
-   workflows from the copy of the file on the default branch.
+   permissions. Runs are serialized. GitHub only triggers `workflow_run` and
+   `release` workflows from the copy of the file on the default branch.
 3. Anyone, by hand, with the commands above.
 
 ## What goes into a release
@@ -140,6 +154,25 @@ from the PRs merged since the previous tag. So everything merged to `main`
 goes into the next release on its own; nothing has to be listed anywhere.
 `release.sh` fetches `origin/main` and refuses to publish from a checkout that
 is missing any of its commits (it prints them). `--dry-run` skips that check.
+
+### What a release does for Windows
+
+`release.sh` publishes the release with the two Mac files. That `published`
+event starts two workflows:
+
+1. `Windows` (`.github/workflows/windows.yml`) builds the x64 installer from
+   the tagged commit and, in its `publish` job, attaches
+   `talkflow-windows-x64-setup.exe` to the release. It refuses to attach to a
+   release that has no `talkflow-macos.dmg`. A run by hand (Actions > Windows >
+   Run workflow, with a `tag`) does the same for an existing release.
+2. `Release manifest` runs right away and writes a manifest with the Mac
+   files. When `Windows` completes successfully, its `workflow_run` trigger
+   runs `Release manifest` again for the same tag, and the manifest gains
+   `platforms.windows.x64`.
+
+So a new release is complete a few minutes after `release.sh` finishes. Until
+then the site's `/download/windows` keeps serving the newest release that does
+have the installer (see `client/app/download/[build]/route.ts`).
 
 ## The install counter
 
@@ -152,6 +185,9 @@ Release builds carry the URL of the anonymous install counter
   own `Info.plist` (`TalkflowTelemetryURL`), never `Packaging/Info.plist`, and
   prints `install counter: on` or `off`. Check a build with
   `/usr/libexec/PlistBuddy -c "Print :TalkflowTelemetryURL" .build/release-artifacts/talkflow.app/Contents/Info.plist`.
+- **Windows:** the `Windows` workflow passes the repository secret
+  `TALKFLOW_TELEMETRY_URL` as `-p:TalkflowTelemetryUrl` on published releases
+  only.
 - Unset, a release builds the same and never sends. The privacy policy must
   describe the counter (with this version filled in) before the first release
   that carries the URL ships.
@@ -179,8 +215,8 @@ scripts/build-diarize-macos.sh --check .build/release-artifacts/talkflow.app/Con
 1. Build and attach `talkflow-linux-x64.AppImage` and/or
    `talkflow-linux-arm64.AppImage` to the release (from CI or by hand).
 2. Regenerate the manifest: if the Linux build comes from its own workflow,
-   add a `workflow_run` trigger on that workflow to `release-manifest.yml`;
-   otherwise run the workflow by hand with the tag.
+   add that workflow's name to `workflow_run.workflows` in
+   `release-manifest.yml`; otherwise run the workflow by hand with the tag.
    The generator already knows these names, so no code change is needed.
 3. In the Linux app, read `platforms.linux.<arch>.update` from the manifest
    URL and verify the download's sha256 before replacing anything.

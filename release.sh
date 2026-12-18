@@ -301,4 +301,5 @@ echo "==> Attaching talkflow-release.json"
 # Release manifest workflow also writes the manifest, or rerun the command.
 MANIFEST_CMD=(python3 "$PROJECT_DIR/scripts/release-manifest.py" "v$VERSION" --upload --out "$OUT/talkflow-release.json")
 "${MANIFEST_CMD[@]}" || echo "warning: the manifest was not uploaded; rerun: ${MANIFEST_CMD[*]}" >&2
+echo "==> The Windows workflow now builds and attaches talkflow-windows-x64-setup.exe (a few minutes); the Release manifest workflow then adds it to the manifest."
 echo "==> Done. Commit Packaging/Info.plist (version $VERSION, build $BUILD)."

@@ -15,3 +15,17 @@
   a PR.
 - `main` is protected on GitHub: other contributors must open a PR; only the owner pushes
   directly.
+
+## Mac and Windows ship together
+
+talkflow ships for Mac and Windows. Every release carries both builds, and every Mac
+change that users can see (dictation, text rules, app window, setup, settings) gets the
+same change in the Windows app (`windows/`) in the same PR or a follow-up before the
+next release. Meeting notes and Claude connections are Mac-only for now.
+
+## Windows ships one build
+
+Windows has a single build, x64 (`talkflow-windows-x64-setup.exe`). It runs on
+every Windows 10 (1809) or 11 PC, Arm PCs included, through Windows' built-in
+emulation. There is no arm64 build, installer, CI job or website choice; do not
+add one without the owner asking. (The Mac app is separate and stays universal.)
