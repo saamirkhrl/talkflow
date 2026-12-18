@@ -4,16 +4,16 @@
 
 # talkflow
 
-**Free, open-source dictation that runs on your own Mac!**<br>
+**Free, open-source dictation that runs on your own computer!**<br>
 Hold <kbd>fn</kbd>, speak, let go. Your words are typed into whatever app you're in.
 
 [![Latest release](https://img.shields.io/github/v/release/saamirkhrl/talkflow?label=release&color=1f1e22)](https://github.com/saamirkhrl/talkflow/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/saamirkhrl/talkflow?color=1f1e22)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platform-macOS-1f1e22)](#download)
+[![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-1f1e22)](#download)
 [![GitHub stars](https://img.shields.io/github/stars/saamirkhrl/talkflow?style=flat&color=1f1e22)](https://github.com/saamirkhrl/talkflow/stargazers)
 ![Visits](https://visitor-badge.laobi.icu/badge?page_id=saamirkhrl.talkflow&left_text=visits&left_color=%231f1e22)
 
-[Website](https://talkflow.live) · [Download](#download) · [Report a bug](https://github.com/saamirkhrl/talkflow/issues/new) · [Security](SECURITY.md)
+[Website](https://talkflow.live) · [Download](#download) · [Report a bug](https://github.com/saamirkhrl/talkflow/issues/new) · [Security](SECURITY.md) · [Español](README.es.md)
 
 </div>
 
@@ -54,7 +54,7 @@ Hold <kbd>fn</kbd>, speak, let go. Your words are typed into whatever app you're
 - **Learns your words.** Names and terms you correct are remembered.
 - **Your shortcut.** <kbd>fn</kbd> by default, or any modifier key or combination you record.
 - **A home screen.** Words dictated, speaking speed, your daily streak and the typing time you've saved.
-- **Meeting notes.** In the app window's Notes section, record a call and get a transcript written on your Mac, with the voices told apart. A summary, action items and questions about the meeting are optional and use your own key.
+- **Meeting notes (Mac).** In the app window's Notes section, record a call and get a transcript written on your Mac, with the voices told apart. A summary, action items and questions about the meeting are optional and use your own key. Mac only for now.
 - **Hands-free.** Double-tap <kbd>fn</kbd> to keep dictating without holding it; tap it again to finish, or press <kbd>esc</kbd> to cancel.
 - **From the menu bar.** Start dictation, take meeting notes and open your recent notes from the menu bar icon.
 - **A recording bar.** While a meeting records, a small bar at the bottom of the screen shows the time, both voices' levels and Stop. Drag it anywhere.
@@ -71,8 +71,9 @@ Hold <kbd>fn</kbd>, speak, let go. Your words are typed into whatever app you're
 |---|---|
 | macOS (Apple Silicon) | [Download](https://talkflow.live/download/mac-apple-silicon) |
 | macOS (Intel) | [Download](https://talkflow.live/download/mac-intel) |
+| Windows (x64, runs on Arm too) | [Download](https://talkflow.live/download/windows-x64) |
 
-**Requirements:** macOS 13 or later. The speech model needs about 200 MB of disk space, plus about 574 MB for the optional, more accurate final-pass model, which downloads only if you turn on Accurate final pass in Settings. Meeting notes need macOS 14.2 or later; they can use that same larger model and, to tell voices apart (Apple Silicon only), about 21 MB of speaker models, both downloaded only when you click.
+**Requirements:** macOS 13 or later, or Windows 10 (1809) or later. The speech model needs about 200 MB of disk space, plus about 574 MB for the optional, more accurate final-pass model, which downloads only if you turn on Accurate final pass in Settings. Meeting notes need macOS 14.2 or later; they can use that same larger model and, to tell voices apart (Apple Silicon only), about 21 MB of speaker models, both downloaded only when you click.
 
 ### Build from source
 
@@ -110,8 +111,8 @@ If an earlier talkflow set the engine up with Homebrew's `whisper-cpp`, talkflow
 
 ## Privacy
 
-- **Speech stays on your computer.** It is transcribed locally by Whisper, on your Mac. Dictation audio is held in memory and never written to disk.
-- **Meeting notes.** When you click **Start recording** in Notes, talkflow records your microphone and, separately, the sound your Mac plays, through a Core Audio process tap (macOS 14.2 or later, with the System Audio Recording permission). It never uses Screen Recording and never connects to your meeting app. The recording is saved to disk until the notes are written: echo removal, telling the voices apart and Whisper transcription all run on your Mac, and the audio is deleted as soon as the transcript is saved. It is kept only if writing the notes or deleting the audio fails, and then the note says so and offers Delete. Notes use no network except two downloads you click (a larger speech model, about 574 MB, and speaker models, about 21 MB, from Hugging Face) and the key option below. Logs hold counts and durations, never what was said. **Telling the other people that they are being recorded is your responsibility, and the law on recording differs from place to place.**
+- **Speech stays on your computer.** It is transcribed locally by Whisper, on your Mac or PC. Dictation audio is held in memory and never written to disk.
+- **Meeting notes (Mac).** When you click **Start recording** in Notes, talkflow records your microphone and, separately, the sound your Mac plays, through a Core Audio process tap (macOS 14.2 or later, with the System Audio Recording permission). It never uses Screen Recording and never connects to your meeting app. The recording is saved to disk until the notes are written: echo removal, telling the voices apart and Whisper transcription all run on your Mac, and the audio is deleted as soon as the transcript is saved. It is kept only if writing the notes or deleting the audio fails, and then the note says so and offers Delete. Notes use no network except two downloads you click (a larger speech model, about 574 MB, and speaker models, about 21 MB, from Hugging Face) and the key option below. Logs hold counts and durations, never what was said. **Telling the other people that they are being recorded is your responsibility, and the law on recording differs from place to place.**
 - **Optional cloud keys.** In Settings > API keys you can add your own OpenAI key (transcription) or Anthropic key (punctuation). That step then goes to that provider and is billed to your account. It's off unless you add a key. Without Apple Intelligence, AI corrections (off by default) also use the Anthropic key while Claude punctuation is on, so the dictated text is sent to Anthropic in a second, billed request. Summary, action items and Ask in meeting notes use your key once one is saved (talkflow asks once before the first request): a meeting's transcript text (never audio) is sent to Anthropic, or to OpenAI if you only have an OpenAI key, billed to you.
 - **Optional connections.** Each is off until you turn it on, and each says what it does before you do.
   - *Meeting reminders* asks macOS for calendar access the first time you turn it on and reads events on your Mac only. Titles and links are kept in memory, never written to disk or sent anywhere.
@@ -121,7 +122,7 @@ If an earlier talkflow set the engine up with Homebrew's `whisper-cpp`, talkflow
   - *OpenRouter* sends the same transcript text to OpenRouter, and on to the model you chose, only once you save a key, billed to your OpenRouter account. Audio never leaves your Mac.
 - **Update checks.** The app checks GitHub for updates shortly after it starts (when you're online), every few hours while it runs, and when you open the app window. It downloads only the release's small manifest file. Updates install only when you click, and only if the download matches the release's sha256 checksum. See [docs/releases.md](docs/releases.md).
 - **Install count.** The first time an official release runs while online, it sends one empty request so installs can be counted. It sends no ID and nothing about you, your computer or your usage, and once it succeeds it never sends again. Builds from source send nothing. See [docs/telemetry.md](docs/telemetry.md).
-- **Your data** lives in one folder: `~/Library/Application Support/talkflow/`. `stats.json` holds your stats and `settings.json` your settings and learned words. Meeting notes are in `notes/<id>/` there (the transcript, the note's details and any summary or questions); apart from learned words, they are the only text of what was said that talkflow keeps.
+- **Your data** lives in one folder: `~/Library/Application Support/talkflow/` on a Mac, `%APPDATA%\talkflow\` on Windows. `stats.json` holds your stats and `settings.json` your settings and learned words. On a Mac, meeting notes are in `notes/<id>/` there (the transcript, the note's details and any summary or questions); apart from learned words, they are the only text of what was said that talkflow keeps. On Windows, models and logs are in `%LOCALAPPDATA%\talkflow\`.
 - **Full details** are in the [privacy policy](https://talkflow.live/privacy).
 
 ## Uninstall

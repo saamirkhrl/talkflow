@@ -72,7 +72,7 @@ export default function PromptPage() {
           <h2 id="tip">One tip</h2>
           <p>
             You&apos;ll be describing a lot of ideas to Claude. With talkflow you hold a key and say it instead of typing
-            it, and the words appear in Claude Code. It&apos;s free, open source and runs on your own Mac.
+            it, and the words appear in Claude Code. It&apos;s free, open source and runs on your own Mac or PC.
           </p>
         </article>
       </main>

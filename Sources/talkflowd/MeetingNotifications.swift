@@ -5,7 +5,8 @@ import UserNotifications
 /// shows in Notification Center and follows Focus. Join and Notes only are buttons on the notification.
 ///
 /// This is the notification center's only delegate (setUp, at launch). UpdateNotice also posts through the
-/// center, so this hands notifications whose identifier starts with "talkflow-update-" on to it.
+/// center, so this hands notifications whose identifier starts with "talkflow-update-" on to it. StarNotice
+/// does too, for "talkflow-star-".
 final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = MeetingNotifier()
     private static let updatePrefix = "talkflow-update-"
@@ -90,6 +91,10 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
             UpdateNotice.shared.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler)
             return
         }
+        if notification.request.identifier.hasPrefix(StarNotice.identifierPrefix) {
+            StarNotice.shared.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler)
+            return
+        }
         completionHandler([.banner, .list, .sound])
     }
 
@@ -97,6 +102,10 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         if response.notification.request.identifier.hasPrefix(Self.updatePrefix) {
             UpdateNotice.shared.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
+            return
+        }
+        if response.notification.request.identifier.hasPrefix(StarNotice.identifierPrefix) {
+            StarNotice.shared.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
             return
         }
         let info = response.notification.request.content.userInfo

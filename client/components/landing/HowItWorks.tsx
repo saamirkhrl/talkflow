@@ -1,4 +1,5 @@
 import { RecDot, SectionTitle, Waveform } from "./primitives";
+import { ForOs } from "./visitor";
 import { LetGoDemo } from "./LetGoDemo";
 
 const STEP = "flex flex-col gap-5";
@@ -13,14 +14,27 @@ export function HowItWorks() {
       <ol className="mt-14 grid gap-x-8 gap-y-12 md:grid-cols-3">
         <li className={STEP}>
           <div className={STAGE}>
-            <kbd className={KEY}>fn</kbd>
+            <ForOs
+              mac={<kbd className={KEY}>fn</kbd>}
+              windows={
+                <span className="flex items-center gap-3">
+                  <kbd className={KEY}>Ctrl</kbd>
+                  <span aria-hidden="true" className="text-[22px] text-graphite">+</span>
+                  <kbd className={KEY}>Win</kbd>
+                </span>
+              }
+            />
           </div>
           <div>
             <h3 className="text-[19px] font-semibold">
-              1. Hold fn
+              1. Hold <ForOs mac="fn" windows="Ctrl + Win" />
             </h3>
             <p className="mt-1.5 text-graphite">
-              The Globe key in the corner of your keyboard. talkflow starts listening.
+              <ForOs
+                mac="The Globe key in the corner of your keyboard."
+                windows="Ctrl and the Windows key, bottom left. You can pick another shortcut in Settings."
+              />{" "}
+              talkflow starts listening.
             </p>
           </div>
         </li>

@@ -52,6 +52,10 @@ final class StatsStore {
             let key = Self.dayKey()
             data.dailyWordCounts[key, default: 0] += wordCount
             save()
+            let sessions = data.totalSessions
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                StarNotice.shared.maybeAsk(totalSessions: sessions)
+            }
         }
     }
 

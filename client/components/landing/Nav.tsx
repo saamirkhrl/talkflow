@@ -7,7 +7,7 @@ import { Wordmark } from "@/components/brand/Logo";
 import { cn } from "@/lib/cn";
 import { BrandLogo } from "./BrandLogo";
 import { OS_LOGOS } from "./brand-logos.generated";
-import { REPO_URL, SHOW_OS_LOGOS, WINDOWS_LEGACY } from "./content";
+import { REPO_URL, SHOW_OS_LOGOS, WINDOWS_AVAILABLE, WINDOWS_DOWNLOAD_PATH } from "./content";
 import { GithubIcon } from "./GithubIcon";
 import { LiquidGlass } from "./LiquidGlass";
 import { buttonClass, GLASS_CLEAR, GLASS_CORAL } from "./primitives";
@@ -55,9 +55,10 @@ export function Nav({ stars }: { stars: number | null }) {
         )}
 
         <a
-          // Windows PCs download the legacy installer, other computers go to
-          // the Apple Silicon / Intel page, phones to the download section.
-          href={mobile ? "/#download" : os === "windows" ? WINDOWS_LEGACY.path : "/download/mac"}
+          // Macs go to the Apple Silicon / Intel page and Windows PCs download
+          // the installer (or, before it is out, the download section says
+          // so). Phones go to the download section.
+          href={mobile ? "/#download" : os === "mac" ? "/download/mac" : WINDOWS_AVAILABLE ? WINDOWS_DOWNLOAD_PATH : "/#download"}
           className={cn(buttonClass.secondary, "mr-1 px-4 text-[15px] transition-[height] duration-500", scrolled ? "h-9" : "h-10")}
         >
           {SHOW_OS_LOGOS && !mobile && (

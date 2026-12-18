@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { AppIcon } from "@/components/brand/Logo";
 import { cn } from "@/lib/cn";
-import { MAC_DOWNLOAD_URL, WINDOWS_LEGACY } from "@/components/landing/content";
+import { MAC_DOWNLOAD_URL, WINDOWS_AVAILABLE, WINDOWS_DOWNLOAD_PATH } from "@/components/landing/content";
 import { SHOTS, StepShot } from "@/components/landing/DownloadChooser";
 import { LiquidGlass } from "@/components/landing/LiquidGlass";
 import { buttonClass, GLASS_CORAL, RecDot, Waveform } from "@/components/landing/primitives";
@@ -39,10 +39,9 @@ async function copyText(text: string): Promise<boolean> {
 // Only one file is downloaded, in this tab: a second download makes Chrome
 // ask "download multiple files?". The click then opens a dialog saying the
 // prompt is on the clipboard, that talkflow is downloading, and what talkflow
-// does. Macs get the newest disk image and Windows PCs the legacy installer,
-// straight from GitHub releases. Any other desktop has no talkflow build, so
-// its button only copies. Phones can't run either, so they get a plain
-// "Copy the prompt" button.
+// does. Macs get the newest disk image straight from GitHub releases, and Windows
+// PCs the installer through our download route. Phones can't run either, so
+// they get a plain "Copy the prompt" button.
 export function PromptActions({ prompt, className }: { prompt: string; className?: string }) {
   const { os, mobile } = useVisitor();
   const [copied, setCopied] = useState(false);
@@ -58,7 +57,7 @@ export function PromptActions({ prompt, className }: { prompt: string; className
     if (ok) setTimeout(() => setCopied(false), 2000);
   };
 
-  const talkflowUrl = os === "mac" ? MAC_DOWNLOAD_URL : os === "windows" ? WINDOWS_LEGACY.url : null;
+  const talkflowUrl = os === "mac" ? MAC_DOWNLOAD_URL : os === "windows" && WINDOWS_AVAILABLE ? WINDOWS_DOWNLOAD_PATH : null;
 
   const copyAndDownload = async () => {
     await copyText(prompt);
