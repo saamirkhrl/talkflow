@@ -210,6 +210,67 @@ public class SelfCorrectionTests
         { "Basically, we need more users.", "We need more users." },
         { "It was, you know, kind of weird.", "It was kind of weird." },
         { "That's the plan, I guess.", "That's the plan." },
+        // "like" as filler goes only where commas set it off; the verb and the quote stay.
+        { "It was, like, really good.", "It was really good." },
+        { "Like, I think we should go.", "I think we should go." },
+        { "So, like, the demo is ready.", "So the demo is ready." },
+        { "She likes Prameen.", "She likes Prameen." },
+        { "I like it.", "I like it." },
+        { "I was like, no way.", "I was like, no way." },
+        { "It looks like rain.", "It looks like rain." },
+        { "It tastes like chicken, like.", "It tastes like chicken, like." },
+        // Bare filler "like" (no commas): only where it opens a clause or sits before a bare verb.
+        { "Like if you double tap the button it toggles.", "If you double tap the button it toggles." },
+        { "Um because like I'm seeing my transcript.", "Um because I'm seeing my transcript." },
+        { "and like we need to ship it today", "and we need to ship it today" },
+        { "So like if you want to come, text me.", "So if you want to come, text me." },
+        { "Okay, like when you open it the app crashes.", "Okay, when you open it the app crashes." },
+        { "Like I need that.", "Like I need that." },
+        { "You can just like hold down the key.", "You can just hold down the key." },
+        { "You need to like press it twice.", "You need to press it twice." },
+        { "but like it's not a big deal", "but it's not a big deal" },
+        { "I'll like go there after lunch.", "I'll go there after lunch." },
+        { "Like there's no way to turn it off.", "There's no way to turn it off." },
+        // ...and every real "like" stays.
+        { "Like I said, it's fine.", "Like I said, it's fine." },
+        { "Like I care.", "Like I care." },
+        { "Like I care about that.", "Like I care about that." },
+        { "Like you do every morning, stretch first.", "Like you do every morning, stretch first." },
+        { "and like I was saying, it works", "and like I was saying, it works" },
+        { "Like that's going to happen.", "Like that's going to happen." },
+        { "Like it or not, we ship Friday.", "Like it or not, we ship Friday." },
+        { "Like most people, I use it daily.", "Like most people, I use it daily." },
+        { "It's like a toggle.", "It's like a toggle." },
+        { "Things like that.", "Things like that." },
+        { "It looks like I'm late.", "It looks like I'm late." },
+        { "It feels like we should wait.", "It feels like we should wait." },
+        { "It seems like you're busy.", "It seems like you're busy." },
+        { "I feel like if we wait it breaks.", "I feel like if we wait it breaks." },
+        { "Would you like help with that?", "Would you like help with that?" },
+        { "I would like to go home.", "I would like to go home." },
+        { "I'd like to see it.", "I'd like to see it." },
+        { "You can like the post later.", "You can like the post later." },
+        { "You will like it.", "You will like it." },
+        { "You're going to like this.", "You're going to like this." },
+        { "I just like it.", "I just like it." },
+        { "I just like going there.", "I just like going there." },
+        { "Dogs like walks.", "Dogs like walks." },
+        { "I hate it and like it at the same time.", "I hate it and like it at the same time." },
+        { "Eat what you want and like what you eat.", "Eat what you want and like what you eat." },
+        { "It'll take like 10 minutes.", "It'll take like 10 minutes." },
+        { "I was like no way.", "I was like no way." },
+        { "She is like her mother.", "She is like her mother." },
+        { "Do it just like I showed you.", "Do it just like I showed you." },
+        { "It works just like you would expect.", "It works just like you would expect." },
+        { "People like you make it better.", "People like you make it better." },
+        { "Kids like when you read to them.", "Kids like when you read to them." },
+        { "I don't like when it rains.", "I don't like when it rains." },
+        { "Tools like copy and paste help.", "Tools like copy and paste help." },
+        { "Features like search are coming.", "Features like search are coming." },
+        { "Not like I'd know.", "Not like I'd know." },
+        { "They like it when we visit.", "They like it when we visit." },
+        { "Like you know what I mean.", "You know what I mean." },
+        { "Things like apples, like pears, are fine.", "Things like apples, like pears, are fine." },
         // negatives: must come back untouched
         { "No, I don't think so.", "No, I don't think so." },
         // An answer, not a correction: a lone "no" is never a marker.
@@ -272,7 +333,7 @@ public class SelfCorrectionTests
         { "Move the meeting. Wait, no, move the call to Friday.", "Move the call to Friday." },
         { "Meet at the cafe. Wait, no, meet here.", "Meet here." },
         { "Ping the team. Actually, no, ping the whole company.", "Ping the whole company." },
-        { "It works on Mac. Wait, no, it fails on Windows.", "It fails on Windows." },
+        { "It works on Mac. Wait, no, it fails on Linux.", "It fails on Linux." },
         { "Delete the old migration. Wait, don't delete it, just rename it.", "Don't delete it, just rename it." },
         { "Can you make the, can you change the font size?", "Can you change the font size?" },
         { "Let's ship today, start over, let's ship tomorrow.", "Let's ship today, start over, let's ship tomorrow." },
@@ -372,11 +433,50 @@ public class SelfCorrectionTests
         { "Sorry for the wait. Sorry, the noise.", "Sorry for the wait. Sorry, the noise." },
         { "Say the word the, say the word an.", "Say the word the, say the word an." },
         { "Search for the, search for an, search for a.", "Search for the, search for an, search for a." },
+        // A retraction, a hedge ("I think she said"), then part of the old sentence said again with one value changed.
+        { "So the pitch went really well. Ms. Lee said that she would invest $3 million in it. Actually, no, I think she said she would invest $4 million, and we would give her 10% of the company.", "So the pitch went really well. Ms. Lee said that she would invest $4 million, and we would give her 10% of the company." },
+        { "The kickoff was fine. Ms. Lee said that she would invest $3 million. Actually, no. I think she said she would invest $4 million actually for 10% of the company.", "The kickoff was fine. Ms. Lee said that she would invest $4 million for 10% of the company." },
+        { "The review is on Monday. No wait, I think the review is on Tuesday.", "The review is on Tuesday." },
+        { "Ana said the budget is 50 thousand, sorry, I mean she said the budget is 60 thousand.", "Ana said the budget is 60 thousand." },
+        { "Omar said the shipment would arrive at 9. Scratch that, I think he said the shipment would arrive at 11, so plan for the afternoon.", "Omar said the shipment would arrive at 11, so plan for the afternoon." },
+        { "Kenji told us the rent is $2,000 a month. Wait, no, he told us the rent is $2,400 a month.", "Kenji told us the rent is $2,400 a month." },
+        { "We hired Daniel for the design work. Actually, no, I think we hired Carlos for the design work.", "We hired Carlos for the design work." },
+        { "The bus leaves at 6 on Friday. Wait, I think the bus leaves at 7 on Friday.", "The bus leaves at 7 on Friday." },
+        // ... and never when it could be a new thought, a contrast, a new subject, an answer or a negation.
+        { "Actually, no one came to the meeting.", "Actually, no one came to the meeting." },
+        { "We invited 20 people. Actually, no one came to the meeting.", "We invited 20 people. Actually, no one came to the meeting." },
+        { "I think he said yes.", "I think he said yes." },
+        { "He asked if we would pay 12 million. I think he said yes.", "He asked if we would pay 12 million. I think he said yes." },
+        { "He offered 12 million. Actually, I think that is too low.", "He offered 12 million. Actually, I think that is too low." },
+        { "He offered 12 million last year. Actually, I think he offered 15 million this year.", "He offered 12 million last year. Actually, I think he offered 15 million this year." },
+        { "Tom will pay 12 million. Actually, no, I think Sarah will pay 15 million.", "Tom will pay 12 million. Actually, no, I think Sarah will pay 15 million." },
+        { "Should we meet at 3? Actually, no, I think we should meet at 4.", "Should we meet at 3? Actually, no, I think we should meet at 4." },
+        { "Lena said she would pay 12 dollars. Actually, no, I think she said she would not pay 15 dollars.", "Lena said she would pay 12 dollars. Actually, no, I think she said she would not pay 15 dollars." },
+        { "He would pay 12 dollars. Actually, no, I think she said he would pay 15 dollars.", "He would pay 12 dollars. Actually, no, I think she said he would pay 15 dollars." },
+        { "Mia will bring 3 chairs. Sorry, I think Mia will bring 4 chairs.", "Mia will bring 3 chairs. Sorry, I think Mia will bring 4 chairs." },
+        { "Priya said she would pay 12 dollars. Actually, no, I think she said she would pay 12 dollars too.", "Priya said she would pay 12 dollars. Actually, no, I think she said she would pay 12 dollars too." },
+        { "Sam said he would pay 10 dollars.\nActually, no, I think he said he would pay 20 dollars.", "Sam said he would pay 10 dollars.\nActually, no, I think he said he would pay 20 dollars." },
     };
 
     [Theory]
     [MemberData(nameof(Pure))]
     public void CollapsesOnlyWhatWasMeant(string raw, string want) => Assert.Equal(want, SelfCorrection.Apply(raw));
+
+    /// <summary>The real pipeline, on what whisper actually returned.</summary>
+    [Fact]
+    public void ThroughTheWholePipeline()
+    {
+        var spoken = Render.Text("it'll be like 10 to 20, actually scratch that, it'll be like 10 to 30 seconds long and it's just going to be a short and punchy reel", "", structure: true);
+        Assert.True(!spoken.ToLowerInvariant().Contains("scratch") && spoken.Contains("10 to 30") && !spoken.Contains("20"), spoken);
+        var spokenTime = Render.Text("Let's meet at 4 p.m., scratch that, 5 p.m. that works.", "", structure: true);
+        Assert.True(!spokenTime.Contains('4') && spokenTime.Contains("5 p.m."), spokenTime);
+
+        // Casual style: the cue as its own sentence, "actually" again in the restatement.
+        var hedged = Render.Text("The kickoff was fine. Ms. Lee said that she would invest $3 million. Actually, no. I think she said she would invest $4 million actually for 10% of the company.",
+            "", structure: true, style: WritingStyle.Casual);
+        Assert.True(!hedged.Contains("actually") && !hedged.Contains("$3") && hedged.Contains("she would invest $4 million for 10% of the company")
+            && !SelfCorrection.HasMarker(hedged), hedged);
+    }
 
     [Fact]
     public void TheDeletionOnlyGuard()

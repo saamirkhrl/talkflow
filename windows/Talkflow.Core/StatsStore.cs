@@ -105,6 +105,12 @@ public sealed class StatsStore
         }
     }
 
+    /// <summary>
+    /// The days Home needs (DashboardModel.chartDays): from the first day of the
+    /// year calendar's first month up to today, oldest first.
+    /// </summary>
+    public List<(DateTime Date, long Words)> ChartDays() => RecentDays(ActivityGrid.DayCount(_now()));
+
     public Snapshot Take()
     {
         lock (_lock)
