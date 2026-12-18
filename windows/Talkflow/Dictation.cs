@@ -89,6 +89,11 @@ sealed class Dictation
     int _previews;
     double _slowestPreview;
     (string Text, string? Process)? _lastInsert;
+    /// <summary>
+    /// The text of the last finished dictation, whether or not it landed, for the tray's "Copy last dictation":
+    /// a write into an app with no readable text field cannot be checked, so this is the way back to it.
+    /// </summary>
+    public string? LastDictation { get; private set; }
     /// <summary>A hands-free dictation is running: the hint is up and the keys are not expected to be held.</summary>
     bool _handsFree;
     /// <summary>This dictation was hands-free and that ended; an Interrupted now is Esc (or a key with the shortcut) cancelling it.</summary>
@@ -411,6 +416,8 @@ sealed class Dictation
     /// <summary>Types or copies the text; returns what happened, for the log.</summary>
     async Task<string> Deliver(string final, string verbatim, double duration)
     {
+        var kept = final.Trim();
+        if (kept.Length > 0) LastDictation = kept;
         string outcome;
         if (_liveTyping)
         {
@@ -444,7 +451,8 @@ sealed class Dictation
 
         if (_field.TypedText.Length > 0)
         {
-            _app.Stats.RecordSession(_field.TypedText, duration);
+            long sessions = _app.Stats.RecordSession(_field.TypedText, duration);
+            if (sessions > 0) _app.MaybeAskForStar(sessions);
             _lastInsert = (_field.TypedText, _target?.ProcessName);
             ScheduleVocabularyCheck();
         }

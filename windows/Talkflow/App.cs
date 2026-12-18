@@ -681,6 +681,35 @@ sealed class App : Application
         _ = Updater.Install(Quit);
     }
 
+    /// <summary>The text of the last finished dictation, whether or not it landed, for the tray's "Copy last dictation".</summary>
+    public string? LastDictation => _dictation?.LastDictation;
+
+    /// <summary>Opens the GitHub repo page in the default browser.</summary>
+    public void OpenRepo()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(StarPrompt.RepoUrl) { UseShellExecute = true });
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Log.Write($"could not open {StarPrompt.RepoUrl}: {e.Message}");
+        }
+    }
+
+    /// <summary>After a recorded dictation: the one-time GitHub star notification, a few seconds later (StarPrompt).</summary>
+    public async void MaybeAskForStar(long totalSessions)
+    {
+        if (IsSnapshot || !StarPrompt.ShouldAsk(totalSessions, Prefs.StarPromptAsked)) return;
+        await Task.Delay(TimeSpan.FromSeconds(StarPrompt.DelaySeconds));
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (Prefs.StarPromptAsked) return;
+            Prefs.StarPromptAsked = true;
+            Tray.NotifyStar();
+        });
+    }
+
     /// <summary>Tray menu and Settings: saves the diagnostics zip to the Desktop and shows it.</summary>
     public async void ReportProblem()
     {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
+using Talkflow.Core;
 using Talkflow.Core.Text;
 
 namespace Talkflow;
@@ -19,14 +20,15 @@ sealed class TrayIcon : IDisposable
     readonly NotifyIcon _icon;
     readonly Icon _idle, _recording, _processing;
     readonly ContextMenuStrip _menu;
-    readonly ToolStripMenuItem _dictation, _update, _setup;
+    readonly ToolStripMenuItem _dictation, _copyLast, _update, _setup;
     readonly ToolStripMenuItem[] _styles;
     /// <summary>The last window that had the keyboard other than talkflow's and the taskbar's; "Start dictation" hands it back.</summary>
     IntPtr _lastOther;
     IntPtr _hook;
     readonly Native.WinEventDelegate? _onForeground;
-    /// <summary>The last balloon was the update one: clicking it opens Settings > About.</summary>
-    bool _balloonIsUpdate;
+    enum Balloon { Other, Update, Star }
+    /// <summary>What the last balloon was: clicking an update one opens Settings > About, a star one the GitHub repo.</summary>
+    Balloon _balloon;
 
     public TrayIcon(App app) : this(app, showIcon: true)
     {
@@ -46,6 +48,8 @@ sealed class TrayIcon : IDisposable
         _menu.Items.Add(new ToolStripSeparator());
         _dictation = new ToolStripMenuItem("Start dictation", null, (_, _) => ToggleDictation());
         _menu.Items.Add(_dictation);
+        _copyLast = new ToolStripMenuItem("Copy last dictation", null, (_, _) => CopyLast()) { Available = false };
+        _menu.Items.Add(_copyLast);
         _menu.Items.Add(new ToolStripSeparator());
 
         var style = new ToolStripMenuItem("Writing style");
@@ -76,8 +80,12 @@ sealed class TrayIcon : IDisposable
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) _app.ShowWindow(); };
         _icon.BalloonTipClicked += (_, _) =>
         {
-            if (_balloonIsUpdate) _app.ShowWindow(AppSection.Settings, SettingsGroup.About);
-            else _app.ShowWindow();
+            switch (_balloon)
+            {
+                case Balloon.Update: _app.ShowWindow(AppSection.Settings, SettingsGroup.About); break;
+                case Balloon.Star: _app.OpenRepo(); break;
+                default: _app.ShowWindow(); break;
+            }
         };
         if (showIcon)
         {
@@ -137,6 +145,7 @@ sealed class TrayIcon : IDisposable
             : _app.Settings.DoubleTapHandsFree
                 ? $"Dictates hands-free until you press {shortcut}. Double-tap {shortcut} does the same."
                 : $"Dictates hands-free until you press {shortcut}.";
+        _copyLast.Available = _app.LastDictation is not null;
         var current = _app.Settings.WritingStyle;
         for (int i = 0; i < _styles.Length; i++) _styles[i].Checked = WritingStyles.All[i] == current;
         if (_app.Updater.Available is { } release)
@@ -185,14 +194,40 @@ sealed class TrayIcon : IDisposable
     /// <summary>A Windows notification.</summary>
     public void Notify(string title, string text)
     {
-        _balloonIsUpdate = false;
+        _balloon = Balloon.Other;
         _icon.ShowBalloonTip(8000, title, text, ToolTipIcon.Info);
+    }
+
+    /// <summary>The one-time GitHub star notification (StarPrompt); clicking it opens the repo.</summary>
+    public void NotifyStar()
+    {
+        _balloon = Balloon.Star;
+        _icon.ShowBalloonTip(8000, StarPrompt.Title, StarPrompt.Text, ToolTipIcon.None);
+    }
+
+    /// <summary>"Copy last dictation": puts the last dictation on the clipboard as plain text.</summary>
+    void CopyLast()
+    {
+        if (_app.LastDictation is not { } text) return;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                System.Windows.Clipboard.SetText(text);
+                return;
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                System.Threading.Thread.Sleep(40);
+            }
+        }
+        Log.Write("copy last dictation: the clipboard stayed busy");
     }
 
     /// <summary>The notification for a new version, shown once per version; clicking it opens Settings > About.</summary>
     public void NotifyUpdate(string version)
     {
-        _balloonIsUpdate = true;
+        _balloon = Balloon.Update;
         _icon.ShowBalloonTip(8000, $"talkflow {version} is available", "Open talkflow to update. Nothing installs until you click Update.", ToolTipIcon.Info);
     }
 

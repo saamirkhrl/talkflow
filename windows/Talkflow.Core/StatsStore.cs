@@ -74,10 +74,11 @@ public sealed class StatsStore
 
     public static int CountWords(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 
-    public void RecordSession(string text, double durationSeconds)
+    /// <summary>Adds one dictation; returns the total number of dictations after it, or 0 when nothing was recorded (no words).</summary>
+    public long RecordSession(string text, double durationSeconds)
     {
         int wordCount = CountWords(text);
-        if (wordCount <= 0 || durationSeconds <= 0) return;
+        if (wordCount <= 0 || durationSeconds <= 0) return 0;
         lock (_lock)
         {
             _data.TotalWords += wordCount;
@@ -86,6 +87,7 @@ public sealed class StatsStore
             var key = DayKey(_now());
             _data.DailyWordCounts[key] = _data.DailyWordCounts.GetValueOrDefault(key) + wordCount;
             try { Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return _data.TotalSessions;
         }
     }
 

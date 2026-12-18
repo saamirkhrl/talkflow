@@ -103,7 +103,8 @@ public class DataTests : IDisposable
         Assert.Equal(2, snapshot.DayStreak);
         Assert.Equal(119, snapshot.AverageWpm);
 
-        store.RecordSession("three more words", 2);
+        Assert.Equal(31, store.RecordSession("three more words", 2));
+        Assert.Equal(0, store.RecordSession("   ", 2));
         var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         Assert.Equal(new[] { "dailyWordCounts", "totalSessions", "totalSpeakingSeconds", "totalWords" }, json.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal));
         Assert.Equal(1203, (long)json["totalWords"]!);

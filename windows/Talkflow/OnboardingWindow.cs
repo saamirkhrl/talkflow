@@ -832,6 +832,7 @@ sealed class OnboardingWindow : Window
         };
         if (button is FrameworkElement b) b.Margin = new Thickness(16, 0, 0, 0);
         if (button is not null) Place(button, 3);
+        if (step == SetupStep.Done) Place(Ui.SecondaryButton("Star on GitHub", _app.OpenRepo), 2);
 
         if (step == SetupStep.Done)
         {
