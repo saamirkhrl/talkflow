@@ -218,23 +218,32 @@ static class Ui
         window.FontSize = 14;
         window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         window.ResizeMode = ResizeMode.CanMinimize;
-        window.Icon = AppIcon;
+        if (AppIcon is { } icon) window.Icon = icon;
         window.UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(window, TextFormattingMode.Display);
         window.SourceInitialized += (_, _) => ApplyTitleBar(window);
     }
 
-    public static readonly BitmapImage AppIcon = LoadIcon();
+    static BitmapImage? _appIcon;
+    /// <summary>The app icon, loaded on first use; null when it cannot be loaded.</summary>
+    public static BitmapImage? AppIcon => _appIcon ??= TryLoadIcon();
 
-    static BitmapImage LoadIcon()
+    static BitmapImage? TryLoadIcon()
     {
-        var image = new BitmapImage();
-        image.BeginInit();
-        image.UriSource = new Uri("pack://application:,,,/talkflow;component/Assets/talkflow-256.png");
-        image.CacheOption = BitmapCacheOption.OnLoad;
-        image.EndInit();
-        image.Freeze();
-        return image;
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.UriSource = new Uri("pack://application:,,,/talkflow;component/Assets/talkflow-256.png");
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     /// <summary>A centered page of at most <paramref name="maxWidth"/> content width (AppStyle.swift:90-120).</summary>

@@ -21,9 +21,10 @@ sealed class TrayIcon : IDisposable
     readonly ContextMenuStrip _menu;
     readonly ToolStripMenuItem _dictation, _update, _setup;
     readonly ToolStripMenuItem[] _styles;
-    /// <summary>The window that had the keyboard before the menu opened; "Start dictation" hands it back.</summary>
-    IntPtr _before;
-    bool _rememberedThisOpen;
+    /// <summary>The last window that had the keyboard other than talkflow's and the taskbar's; "Start dictation" hands it back.</summary>
+    IntPtr _lastOther;
+    IntPtr _hook;
+    readonly Native.WinEventDelegate? _onForeground;
     /// <summary>The last balloon was the update one: clicking it opens Settings > About.</summary>
     bool _balloonIsUpdate;
 
@@ -67,41 +68,44 @@ sealed class TrayIcon : IDisposable
         _menu.Items.Add("Quit talkflow", null, (_, _) => _app.Quit());
         _menu.Opening += (_, _) =>
         {
-            if (!_rememberedThisOpen) RememberForeground();
+            _app.RefreshSetupNeeded();
             Refresh();
         };
-        _menu.Closed += (_, _) => _rememberedThisOpen = false;
 
         _icon = new NotifyIcon { Icon = _idle, Text = "talkflow", ContextMenuStrip = _menu, Visible = showIcon };
-        _icon.MouseUp += (_, e) => { if (e.Button == MouseButtons.Right) RememberForeground(); };
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) _app.ShowWindow(); };
         _icon.BalloonTipClicked += (_, _) =>
         {
             if (_balloonIsUpdate) _app.ShowWindow(AppSection.Settings, SettingsGroup.About);
             else _app.ShowWindow();
         };
+        if (showIcon)
+        {
+            _onForeground = (_, _, hwnd, _, _, _, _) => Track(hwnd);
+            _hook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _onForeground, 0, 0, Native.WINEVENT_OUTOFCONTEXT);
+            Track(Native.GetForegroundWindow());
+        }
         Refresh();
     }
 
-    /// <summary>Remembers which window has the keyboard, unless it is one of talkflow's own.</summary>
-    void RememberForeground()
-    {
-        _rememberedThisOpen = true;
-        var window = Native.GetForegroundWindow();
-        _before = window != IntPtr.Zero && !IsOwnWindow(window) ? window : IntPtr.Zero;
-    }
+    static readonly string[] IgnoredClasses =
+        { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland" };
 
-    static bool IsOwnWindow(IntPtr handle)
+    /// <summary>Keeps <see cref="_lastOther"/> to the last foreground window that is neither talkflow's nor the taskbar's.</summary>
+    void Track(IntPtr hwnd)
     {
-        if (System.Windows.Application.Current is not { } app) return false;
-        foreach (System.Windows.Window window in app.Windows)
-            if (new System.Windows.Interop.WindowInteropHelper(window).Handle == handle) return true;
-        return false;
+        if (hwnd == IntPtr.Zero) return;
+        Native.GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == (uint)Environment.ProcessId) return;
+        var name = new System.Text.StringBuilder(256);
+        Native.GetClassName(hwnd, name, name.Capacity);
+        if (Array.IndexOf(IgnoredClasses, name.ToString()) >= 0) return;
+        _lastOther = hwnd;
     }
 
     /// <summary>
     /// Start dictation: the text goes to whichever window has the keyboard, and
-    /// the menu took it, so that window gets it back first, after the menu has closed.
+    /// the menu took it, so the last other window gets it back first, after the menu has closed.
     /// Finish dictation needs no change of window.
     /// </summary>
     void ToggleDictation()
@@ -111,12 +115,12 @@ sealed class TrayIcon : IDisposable
             _app.ToggleHandsFree();
             return;
         }
-        if (_before != IntPtr.Zero) Native.SetForegroundWindow(_before);
+        if (_lastOther != IntPtr.Zero && Native.IsWindow(_lastOther)) Native.SetForegroundWindow(_lastOther);
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            _app.Dispatcher.BeginInvoke(() => { if (!_app.HandsFreeActive) _app.ToggleHandsFree(); });
+            _app.ToggleHandsFree();
         };
         timer.Start();
     }
@@ -129,7 +133,9 @@ sealed class TrayIcon : IDisposable
         _dictation.Text = active ? "Finish dictation" : "Start dictation";
         _dictation.ToolTipText = active
             ? $"Types what you said, like pressing {shortcut} again."
-            : $"Dictates hands-free until you press {shortcut}. Double-tap {shortcut} does the same.";
+            : _app.Settings.DoubleTapHandsFree
+                ? $"Dictates hands-free until you press {shortcut}. Double-tap {shortcut} does the same."
+                : $"Dictates hands-free until you press {shortcut}.";
         var current = _app.Settings.WritingStyle;
         for (int i = 0; i < _styles.Length; i++) _styles[i].Checked = WritingStyles.All[i] == current;
         if (_app.Updater.Available is { } release)
@@ -207,6 +213,8 @@ sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
+        if (_hook != IntPtr.Zero) Native.UnhookWinEvent(_hook);
+        _hook = IntPtr.Zero;
         _icon.Visible = false;
         _icon.Dispose();
     }

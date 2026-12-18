@@ -27,6 +27,8 @@ sealed partial class DashboardWindow : Window
     readonly bool _snapshot;
     Border? _pageHost, _footerHost, _navHost;
     bool _scrolls = true;
+    AppSection _shownSection;
+    SettingsGroup _shownGroup;
 
     public AppSection Section { get; set; } = AppSection.Home;
     public SettingsGroup Group { get; set; } = SettingsGroup.General;
@@ -79,22 +81,41 @@ sealed partial class DashboardWindow : Window
     {
         // A text field with the keyboard keeps its text: only the sidebar footer follows.
         if (FocusManager.GetFocusedElement(this) is TextBox or PasswordBox) RebuildFooter();
-        else Content = BuildShell(_scrolls);
+        else RebuildShell(_scrolls);
     });
+
+    /// <summary>Rebuilds the sidebar and the page after a state change (the engine, the updater, setup); the scroll position stays.</summary>
+    internal void Refresh() => OnChanged();
+
+    void RebuildShell(bool scrolls)
+    {
+        double offset = PageOffset();
+        Content = BuildShell(scrolls);
+        RestoreOffset(offset);
+    }
+
+    double PageOffset() => _pageHost?.Child is ScrollViewer viewer ? viewer.VerticalOffset : 0;
+
+    void RestoreOffset(double offset)
+    {
+        if (offset <= 0 || _pageHost?.Child is not ScrollViewer viewer) return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => viewer.ScrollToVerticalOffset(offset));
+    }
 
     void OnLookChanged() => Dispatcher.BeginInvoke(() =>
     {
         Background = Ui.Window;
         Foreground = Ui.Ink;
-        Content = BuildShell(true);
+        RebuildShell(true);
         Ui.ApplyTitleBar(this);
     });
 
     void OnActivated(object? sender, EventArgs e)
     {
+        _app.RefreshSetupNeeded();
+        // Only Home shows numbers that may have changed; the other pages are left as they are.
+        if (Section != AppSection.Home) return;
         _app.Stats.Reload();
-        // Not under a key being typed in: the pasted key lives in the field.
-        if (Section == AppSection.Settings && EditingKey is not null) return;
         RebuildPage();
     }
 
@@ -136,7 +157,12 @@ sealed partial class DashboardWindow : Window
     void RebuildPage()
     {
         if (_pageHost is null) return;
+        bool same = Section == _shownSection && Group == _shownGroup;
+        double offset = same ? PageOffset() : 0;
+        _shownSection = Section;
+        _shownGroup = Group;
         _pageHost.Child = BuildPage(_scrolls);
+        RestoreOffset(offset);
     }
 
     void RebuildNav()
@@ -162,6 +188,8 @@ sealed partial class DashboardWindow : Window
     internal FrameworkElement BuildShell(bool scrolls)
     {
         _scrolls = scrolls;
+        _shownSection = Section;
+        _shownGroup = Group;
         _pageHost = new Border { Child = BuildPage(scrolls) };
         _navHost = new Border { Child = BuildNav(), Margin = new Thickness(0, 22, 0, 0) };
         _footerHost = new Border { Child = BuildFooter(), Margin = new Thickness(8, 0, 8, 0) };

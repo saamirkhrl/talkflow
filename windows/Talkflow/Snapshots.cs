@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -513,6 +514,16 @@ internal static class Snapshots
             root.UpdateLayout();
             // Lets SizeChanged handlers (the charts) rebuild, then lays out again.
             Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { }));
+        }
+
+        if (width > 0)
+        {
+            // A window tree: the text and rendering settings Ui.Style gives a live window (a pill keeps its own).
+            TextElement.SetFontFamily(root, Ui.Sans);
+            TextElement.SetFontSize(root, 14);
+            TextElement.SetForeground(root, Ui.Ink);
+            root.UseLayoutRounding = true;
+            TextOptions.SetTextFormattingMode(root, TextFormattingMode.Display);
         }
 
         Layout();
