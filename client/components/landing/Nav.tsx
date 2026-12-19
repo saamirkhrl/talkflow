@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { BrandLogo } from "./BrandLogo";
 import { OS_LOGOS } from "./brand-logos.generated";
 import { REPO_URL, SHOW_OS_LOGOS, WINDOWS_AVAILABLE, WINDOWS_DOWNLOAD_PATH } from "./content";
+import { openWindowsSteps } from "./WindowsDownload";
 import { GithubIcon } from "./GithubIcon";
 import { LiquidGlass } from "./LiquidGlass";
 import { buttonClass, GLASS_CLEAR, GLASS_CORAL } from "./primitives";
@@ -59,6 +60,8 @@ export function Nav({ stars }: { stars: number | null }) {
           // the installer (or, before it is out, the download section says
           // so). Phones go to the download section.
           href={mobile ? "/#download" : os === "mac" ? "/download/mac" : WINDOWS_AVAILABLE ? WINDOWS_DOWNLOAD_PATH : "/#download"}
+          // The Windows installer downloads and the steps past SmartScreen open over the page.
+          onClick={!mobile && os !== "mac" && WINDOWS_AVAILABLE ? openWindowsSteps : undefined}
           className={cn(buttonClass.secondary, "mr-1 px-4 text-[15px] transition-[height] duration-500", scrolled ? "h-9" : "h-10")}
         >
           {SHOW_OS_LOGOS && !mobile && (

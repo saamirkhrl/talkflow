@@ -8,6 +8,7 @@ import { PauseOffscreen } from "@/components/landing/PauseOffscreen";
 import { SkyBackdrop } from "@/components/landing/SkyBackdrop";
 import { SmoothScroll } from "@/components/landing/SmoothScroll";
 import { VisitorProvider } from "@/components/landing/visitor";
+import { WindowsSteps } from "@/components/landing/WindowsDownload";
 import { SITE_NAME, SITE_URL } from "@/lib/seo";
 import "./globals.css";
 
@@ -82,6 +83,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <Nav stars={stars} />
           {children}
           <Footer />
+          <WindowsSteps />
         </VisitorProvider>
         <Analytics />
       </body>
