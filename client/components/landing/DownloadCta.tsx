@@ -6,10 +6,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
 import { BrandLogo } from "./BrandLogo";
 import { OS_LOGOS } from "./brand-logos.generated";
-import { INSTALL_SCRIPT_PATH, MAC_BUILD_DETAIL, RELEASES_URL, SHOW_OS_LOGOS, WINDOWS_AVAILABLE, WINDOWS_DOWNLOAD_PATH, WISPR_FLOW_PRICE } from "./content";
+import { INSTALL_SCRIPT_PATH, MAC_BUILD_DETAIL, RELEASES_URL, SHOW_OS_LOGOS, WINDOWS_AVAILABLE, WISPR_FLOW_PRICE } from "./content";
 import { LiquidGlass } from "./LiquidGlass";
 import { buttonClass, GLASS_CORAL } from "./primitives";
 import { useVisitor } from "./visitor";
+import { WindowsDownloadLink } from "./WindowsDownload";
 
 const OS = {
   mac: { label: "Mac", logo: OS_LOGOS.apple },
@@ -75,12 +76,12 @@ export function DownloadCta({ align = "center", compare = false }: { align?: "ce
             Download for Mac
           </Link>
         ) : WINDOWS_AVAILABLE ? (
-          // A plain link: the route redirects to the installer, which downloads.
-          <a href={WINDOWS_DOWNLOAD_PATH} className={cn(buttonClass.primary, "h-13 px-7 text-[17px]")}>
+          // A plain link: the route redirects to the installer, which downloads, and the steps open.
+          <WindowsDownloadLink className={cn(buttonClass.primary, "h-13 px-7 text-[17px]")}>
             <LiquidGlass tint={GLASS_CORAL} />
             {SHOW_OS_LOGOS && <BrandLogo logo={OS.windows.logo} className="size-[18px] -translate-y-px" />}
             Download for Windows
-          </a>
+          </WindowsDownloadLink>
         ) : (
           <span aria-disabled="true" className={cn(buttonClass.secondary, "h-13 cursor-default px-7 text-[17px] text-graphite hover:bg-transparent")}>
             {SHOW_OS_LOGOS && <BrandLogo logo={OS.windows.logo} className="size-[18px] -translate-y-px" />}
@@ -185,14 +186,14 @@ function OtherBuilds() {
             <Download size={16} aria-hidden="true" className="ml-auto text-graphite" />
           </Link>
           {WINDOWS_AVAILABLE ? (
-            <a role="menuitem" href={WINDOWS_DOWNLOAD_PATH} onClick={() => setOpen(false)} className={menuItem}>
+            <WindowsDownloadLink role="menuitem" onClick={() => setOpen(false)} className={menuItem}>
               {SHOW_OS_LOGOS && <BrandLogo logo={OS.windows.logo} className="size-4 flex-none" />}
               <span className="flex flex-col">
                 <span className="text-[15px] text-ink">Windows</span>
                 <span className="text-[12px] text-graphite">Any PC with Windows 10 or 11</span>
               </span>
               <Download size={16} aria-hidden="true" className="ml-auto text-graphite" />
-            </a>
+            </WindowsDownloadLink>
           ) : (
             <div role="menuitem" aria-disabled="true" className={cn(menuItem, "cursor-default hover:bg-transparent")}>
               {SHOW_OS_LOGOS && <BrandLogo logo={OS.windows.logo} className="size-4 flex-none opacity-60" />}

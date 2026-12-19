@@ -4,9 +4,10 @@ import { Download, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLenis } from "lenis/react";
 import { cn } from "@/lib/cn";
-import { BUILDS, REPO_URL, WINDOWS_AVAILABLE, WINDOWS_DOWNLOAD_PATH, type BuildId } from "./content";
+import { BUILDS, REPO_URL, WINDOWS_AVAILABLE, type BuildId } from "./content";
 import { InstallCommand } from "./DownloadCta";
 import { GlassSky } from "./GlassSky";
+import { WindowsDownloadLink } from "./WindowsDownload";
 
 type Arch = "arm" | "x86" | null;
 
@@ -105,9 +106,9 @@ export function DownloadChooser() {
 
         {WINDOWS_AVAILABLE && (
           <p className="mt-8 text-[15px]">
-            <a href={WINDOWS_DOWNLOAD_PATH} className="underline decoration-1 underline-offset-[3px] hover:decoration-2">
+            <WindowsDownloadLink className="underline decoration-1 underline-offset-[3px] hover:decoration-2">
               Download for Windows instead
-            </a>
+            </WindowsDownloadLink>
           </p>
         )}
 
@@ -137,8 +138,9 @@ const STEPS: ReactNode[] = [
 
 // Real screenshots of each step, taken on a Mac (macOS 27, dark mode), in
 // public/download-steps/. Sizes are the files' pixels, which are 2x, so each
-// shows at most at half that width. A step without one shows text only.
-type Shot = { src: string; alt: string; width: number; height: number };
+// shows at most at half that width (scale says otherwise: the Windows shots
+// are 1.5x). A step without one shows text only.
+export type Shot = { src: string; alt: string; width: number; height: number; scale?: number };
 export const SHOTS: (Shot | null)[] = [
   {
     src: "/download-steps/drag-to-applications.webp",
@@ -170,7 +172,7 @@ export function StepShot({ shot }: { shot: Shot }) {
       width={shot.width}
       height={shot.height}
       loading="lazy"
-      style={{ maxWidth: shot.width / 2 }}
+      style={{ maxWidth: shot.width / (shot.scale ?? 2) }}
       className="mx-auto h-auto w-full drop-shadow-[0_12px_30px_rgb(0_0_0/0.25)]"
     />
   );

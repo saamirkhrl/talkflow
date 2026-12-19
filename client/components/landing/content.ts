@@ -135,6 +135,10 @@ export const FAQ: [question: string, answer: string][] = [
     "talkflow is free and open source but isn't distributed through Apple, so the first time you open it, click Done, then go to System Settings, Privacy & Security, click Open Anyway next to talkflow and enter your Mac password; the one-line Terminal install skips this step.",
   ],
   [
+    "Why does Windows say it protected my PC?",
+    "The installer isn't signed with a paid certificate, so Microsoft Defender SmartScreen stops it the first time. Click More info, then Run anyway, and talkflow installs and opens. If Windows says Smart App Control blocked it instead, there's no Run anyway button: Smart App Control only lets signed apps run.",
+  ],
+  [
     "Which languages does it support?",
     "English and German. Pick one in Settings, or Automatic if you switch between them. English uses Whisper's English model; German and Automatic download Whisper's multilingual model (about 190 MB) once. German and Automatic are Mac only for now; Windows is English only. More languages are coming.",
   ],

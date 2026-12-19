@@ -11,6 +11,7 @@ import { SHOTS, StepShot } from "@/components/landing/DownloadChooser";
 import { LiquidGlass } from "@/components/landing/LiquidGlass";
 import { buttonClass, GLASS_CORAL, RecDot, Waveform } from "@/components/landing/primitives";
 import { useVisitor } from "@/components/landing/visitor";
+import { WINDOWS_SHOTS, WINDOWS_STEP_LABELS } from "@/components/landing/WindowsDownload";
 
 // Copies text, with a fallback for browsers (in-app browsers such as
 // Instagram's) where the Clipboard API is missing or refused.
@@ -104,7 +105,7 @@ export function PromptActions({ prompt, className }: { prompt: string; className
         {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
       </button>
       {status}
-      <CopiedDialog ref={dialog} withDownload={withDownload} mac={os === "mac"} onClose={() => lenis?.start()} />
+      <CopiedDialog ref={dialog} withDownload={withDownload} os={os} onClose={() => lenis?.start()} />
     </div>
   );
 }
@@ -119,11 +120,14 @@ const MAC_STEPS = [
   "Open talkflow again",
 ];
 
-function MacSteps() {
+// On Windows: SmartScreen stops the unsigned installer until Run anyway is clicked.
+function OpenSteps({ windows }: { windows: boolean }) {
+  const labels = windows ? WINDOWS_STEP_LABELS : MAC_STEPS;
+  const shots = windows ? WINDOWS_SHOTS : SHOTS;
   return (
     <ol className="mt-7! flex list-none! flex-col gap-6 pl-0!">
-      {MAC_STEPS.map((label, index) => {
-        const shot = SHOTS[index];
+      {labels.map((label, index) => {
+        const shot = shots[index];
         return (
           <li key={label} className="mt-0! flex flex-col gap-3 pl-0!">
             <span className="flex items-center gap-3 text-[15px] font-medium">
@@ -152,12 +156,12 @@ function closeDialog(event: React.MouseEvent<HTMLElement>) {
 function CopiedDialog({
   ref,
   withDownload,
-  mac,
+  os,
   onClose,
 }: {
   ref: React.Ref<HTMLDialogElement>;
   withDownload: boolean;
-  mac: boolean;
+  os: ReturnType<typeof useVisitor>["os"];
   onClose: () => void;
 }) {
   return (
@@ -210,7 +214,7 @@ function CopiedDialog({
               </span>
             </div>
 
-            {mac && <MacSteps />}
+            {(os === "mac" || os === "windows") && <OpenSteps windows={os === "windows"} />}
           </div>
         )}
 
