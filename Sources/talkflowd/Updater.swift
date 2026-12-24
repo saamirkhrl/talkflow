@@ -244,7 +244,8 @@ final class Updater: ObservableObject {
             let work = FileManager.default.temporaryDirectory.appendingPathComponent("talkflow-update-\(UUID().uuidString)")
             let zip = work.appendingPathComponent("update.zip")
             do {
-                try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
                 try FileManager.default.moveItem(at: location, to: zip)
             } catch {
                 DispatchQueue.main.async { self.state = .failed("Download failed: \(error.localizedDescription)") }
@@ -325,7 +326,8 @@ final class Updater: ObservableObject {
         var signedWith = "the release signature"
         if !signed {
             // Keep this install's identifier, so a test copy stays a test copy.
-            if let currentID, info["CFBundleIdentifier"] as? String != currentID {
+            if let currentID, info["CFBundleIdentifier"] as? String != currentID,
+               currentID.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil {
                 _ = run("/usr/libexec/PlistBuddy", ["-c", "Set :CFBundleIdentifier \(currentID)", app.appendingPathComponent("Contents/Info.plist").path])
             }
             let identity = localIdentityHash ?? "-"
@@ -356,11 +358,11 @@ final class Updater: ObservableObject {
         let uid = getuid()
         let pid = ProcessInfo.processInfo.processIdentifier
         let label = Bundle.main.bundleIdentifier ?? "com.samir.talkflow"
-        let script = "for _ in $(seq 50); do kill -0 \(pid) 2>/dev/null || break; sleep 0.2; done; "
-            + "/bin/launchctl kickstart gui/\(uid)/\(label) 2>/dev/null || /usr/bin/open \"\(app.path)\""
+        let script = "for _ in $(seq 50); do kill -0 \"$1\" 2>/dev/null || break; sleep 0.2; done; "
+            + "/bin/launchctl kickstart \"$2\" 2>/dev/null || /usr/bin/open \"$3\""
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", script]
+        process.arguments = ["-c", script, "talkflow-relaunch", String(pid), "gui/\(uid)/\(label)", app.path]
         try? process.run()
         NSApp.terminate(nil)
     }
@@ -373,12 +375,14 @@ final class Updater: ObservableObject {
               json["draft"] as? Bool != true, json["prerelease"] as? Bool != true,
               let assets = json["assets"] as? [[String: Any]],
               let zip = assets.first(where: { ($0["name"] as? String)?.lowercased().hasSuffix(".zip") == true }),
-              let link = zip["browser_download_url"] as? String, let url = URL(string: link) else { return nil }
+              let link = zip["browser_download_url"] as? String, let url = URL(string: link),
+              url.scheme?.lowercased() == "https" else { return nil }
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         // GitHub records "sha256:<hex>" for assets uploaded since mid 2025.
         let digest = (zip["digest"] as? String)?.lowercased()
         let sha256 = digest.flatMap { $0.hasPrefix("sha256:") ? String($0.dropFirst(7)) : nil }.flatMap { isSHA256($0) ? $0 : nil }
-        return Release(version: version, zipURL: url, pageURL: (json["html_url"] as? String).flatMap(URL.init(string:)), sha256: sha256)
+        let pageURL = (json["html_url"] as? String).flatMap(URL.init(string:)).flatMap { $0.scheme?.lowercased() == "https" ? $0 : nil }
+        return Release(version: version, zipURL: url, pageURL: pageURL, sha256: sha256)
     }
 
     /// Reads `talkflow-release.json` (schema 1, see docs/releases.md). Nil
