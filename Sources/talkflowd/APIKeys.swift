@@ -178,7 +178,7 @@ enum InstallIdentity {
     /// The updater, just before it swaps the bundle.
     static func markUpdatePending() {
         guard (try? APIKeys.ensureDirectory()) != nil else { return }
-        FileManager.default.createFile(atPath: updateMarkerURL.path, contents: Data())
+        FileManager.default.createFile(atPath: updateMarkerURL.path, contents: Data(), attributes: [.posixPermissions: 0o600])
     }
 
     /// The updater, when the swap failed.
