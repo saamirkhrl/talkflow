@@ -85,13 +85,13 @@ enum Uninstaller {
             }
             let pid = ProcessInfo.processInfo.processIdentifier
             let agent = home.appendingPathComponent("Library/LaunchAgents/\(bundleID).plist").path
-            let script = "for _ in $(seq 50); do kill -0 \(pid) 2>/dev/null || break; sleep 0.2; done; "
-                + "/bin/launchctl bootout gui/\(getuid())/\(bundleID) 2>/dev/null; "
-                + "/bin/rm -f '\(agent)'; /usr/bin/defaults delete \(bundleID) 2>/dev/null; "
+            let script = "for _ in $(seq 50); do kill -0 \"$1\" 2>/dev/null || break; sleep 0.2; done; "
+                + "/bin/launchctl bootout \"$2\" 2>/dev/null; "
+                + "/bin/rm -f -- \"$3\"; /usr/bin/defaults delete \"$4\" 2>/dev/null; "
                 + "/usr/bin/defaults delete talkflowd 2>/dev/null; true"
             let after = Process()
             after.executableURL = URL(fileURLWithPath: "/bin/sh")
-            after.arguments = ["-c", script]
+            after.arguments = ["-c", script, "talkflow-uninstall", String(pid), "gui/\(getuid())/\(bundleID)", agent, bundleID]
             try? after.run()
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }

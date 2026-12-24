@@ -23,3 +23,6 @@
 *.mov
 # The site's public launch reel is the one recording that ships
 !client/public/video/launch.mp4
+
+# Security audit artifacts (never commit raw scanner output or reports)
+.security-artifacts/

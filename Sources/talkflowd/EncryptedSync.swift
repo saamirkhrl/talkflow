@@ -431,6 +431,9 @@ struct EncryptedSync {
         guard let sealed = try? Data(contentsOf: dir.appendingPathComponent(Self.manifestName)),
               let opened = SyncBox.open(sealed, key: key, aad: manifestAAD(folderName: name)),
               let manifest = try? Self.decoder.decode(Manifest.self, from: opened) else { return .foreign }
+        guard manifest.schemaVersion == 1 else {
+            throw SyncError(message: "A note in the sync folder uses an unsupported format.")
+        }
         guard NoteStore.isValidID(manifest.noteID) else {
             throw SyncError(message: "A note in the sync folder has an id talkflow would never make.")
         }

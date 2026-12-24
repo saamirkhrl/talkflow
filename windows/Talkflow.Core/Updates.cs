@@ -46,9 +46,14 @@ public static class Updates
             {
                 if (!windows.TryGetProperty(arch, out var build) || build.ValueKind != JsonValueKind.Object) continue;
                 if (!build.TryGetProperty("update", out var update) || update.ValueKind != JsonValueKind.Object) continue;
-                if (Str(update, "url") is not { Length: > 0 } url || Str(update, "sha256") is not { Length: 64 } sha) continue;
+                if (Str(update, "url") is not { Length: > 0 } url || !IsHttpsUrl(url)) continue;
+                if (Str(update, "sha256") is not { Length: 64 } sha || !IsHex(sha)) continue;
+                var name = Str(update, "name") ?? InstallerName(arch);
+                if (!IsSafeFileName(name)) continue;
                 long? size = update.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : null;
-                return new Release(version, url, Str(update, "name") ?? InstallerName(arch), sha.ToLowerInvariant(), size, Str(root, "notesUrl"));
+                var pageUrl = Str(root, "notesUrl");
+                if (pageUrl is not null && !IsHttpsUrl(pageUrl)) pageUrl = null;
+                return new Release(version, url, name, sha.ToLowerInvariant(), size, pageUrl);
             }
             return null;
         }
@@ -75,10 +80,12 @@ public static class Updates
                 var name = InstallerName(arch);
                 foreach (var asset in assets.EnumerateArray())
                 {
-                    if (Str(asset, "name") == name && Str(asset, "browser_download_url") is { Length: > 0 } link)
+                    if (Str(asset, "name") == name && Str(asset, "browser_download_url") is { Length: > 0 } link && IsHttpsUrl(link))
                     {
                         var version = tag.StartsWith('v') ? tag[1..] : tag;
-                        return new Release(version, link, name, null, null, Str(root, "html_url"));
+                        var pageUrl = Str(root, "html_url");
+                        if (pageUrl is not null && !IsHttpsUrl(pageUrl)) pageUrl = null;
+                        return new Release(version, link, name, null, null, pageUrl);
                     }
                 }
             }
@@ -89,6 +96,19 @@ public static class Updates
             return null;
         }
     }
+
+    static bool IsHttpsUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+
+    static bool IsHex(string text) =>
+        text.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
+
+    static bool IsSafeFileName(string name) =>
+        !string.IsNullOrWhiteSpace(name)
+        && !name.Contains("..")
+        && !name.Contains('/')
+        && !name.Contains('\\')
+        && Path.GetFileName(name) == name;
 
     /// <summary>
     /// The newest version a manifest or a GitHub "latest release" answer
