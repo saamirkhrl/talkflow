@@ -1023,6 +1023,10 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
     /// Starts the download, or continues an earlier one from its
     /// `resumeData` (falling back to the start if that cannot be used).
     func start(url: URL, resumeData: Data? = nil) {
+        guard url.scheme?.lowercased() == "https" else {
+            complete(EngineError("Refusing to download from a non-HTTPS URL."))
+            return
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 60
@@ -1033,6 +1037,19 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         } else {
             session.downloadTask(with: url).resume()
         }
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard request.url?.scheme?.lowercased() == "https" else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 
     func cancel() {
