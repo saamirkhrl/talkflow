@@ -1,5 +1,7 @@
 # Besprechungsnotizen: Messergebnisse und getroffene Entscheidungen
 
+_Gekürzte Übersetzung. Maßgeblich ist die [englische Fassung](../notes-measurements.md)._
+
 Gemessen am 23. November 2026 auf einem Apple M4 mit 16 GB RAM unter macOS 27.2.1, bevor die Notizfunktion entwickelt wurde. Die Konstanten im Notes-Code verweisen auf diese Seite. Wo ein Messwert einem früheren Plan widersprach, hat der Messwert gewonnen.
 
 Alle Fixtures sind synthetische Sprache, die mit macOS `say` in Dateien gerendert wurde (es wurde kein echtes Gespräch aufgenommen und keine Fixtures liegen im Repository). Das ist die wichtigste Einschränkung aller folgenden Werte: echte Stimmen, Codecs und Räume schneiden schlechter ab. Sackgassen werden ebenfalls dokumentiert, damit niemand sie wiederholt.
@@ -23,7 +25,7 @@ Daraus abgeleitete Entscheidungen:
 - Der WAV-Header wird manuell geschrieben und jede Sekunde aktualisiert, sodass ein abgestürzter Prozess eine reparierbare Datei hinterlässt.
 - Beide Spuren nutzen die Host-Uhr und führen eine kleine Zeitachsen-Datei. Lücken von 50 ms bis 5 s werden mit Stille aufgefüllt, längere als Pause markiert.
 - Nach Stopp (vor der Echo-Stufe) legt `TrackAlign` beide Spuren auf eine gemeinsame Zeitachse in Sekunden seit Aufnahmestart. Ein verspäteter Start (Systemspur startet erst nach Beantwortung der Berechtigungsabfrage, 5–30 s später) wird zu führender Stille.
-- Nur Offsets, kein Drift-Stretching: Der gemessene reale Drift (-8,3 bis +2,1 ppm) beträgt über zwei Stunden höchstens 60 ms und liegt damit innerhalb der Echo-Suchspanne (0,5 s) und des Transkript-Padders (1,0 s).
+- Nur Offsets, kein Drift-Stretching: Der gemessene reale Drift (-8,3 bis +2,1 ppm) beträgt über zwei Stunden höchstens 60 ms und liegt damit innerhalb der Echo-Suchspanne (0,5 s) und des Zeitpuffers der Transkriptregel (1,0 s).
 - Die Spuren werden in 1-MB-Blöcken direkt an ihre ausgerichtete Position gelesen, sodass der Speicher jeweils nur eine Kopie hält (eine Zweistundenspur ist 230 MB groß).
 - Geprüft durch `--notestest` (TA1 bis TA12) und `--fakemeeting --dry-run --misaligned`.
 - Jeder Core-Audio-Aufruf (`create`, `start`, `stop`) läuft auf einer eigenen Queue mit Timeout. Eine offene Berechtigungsabfrage blockierte `AudioDeviceStop` in einem Testlauf über 60 Sekunden lang.
@@ -44,6 +46,15 @@ Daraus abgeleitete Entscheidungen:
 | Speex DSP | 8,7 % | 0,0 % | 29,1 % | 98,6 % | 0,021 Änderung |
 | Speex DSP + Transkriptregel | 1,2 % | 0,0 % | 1,7 % | 98,6 % | 0,021 Änderung |
 | **Gewählt: Delay Gate + Wiener + Regel** | **0,0 %** | **0,0 %** | **2,5 %** | **98,8 %** | **bitgenau** |
+
+Schwächen und Sackgassen:
+
+- Bei +100 ppm Taktdrift und stillem Nutzer gelangen noch 8,7 % der fernen Wörter durch (Ziel: 2 %). Das betrifft vor allem Mikrofone und Lautsprecher mit getrennten Taktgebern, etwa USB-Lautsprecher.
+- „Keep“ ist durch die Schwankung der Spracherkennung zwischen einzelnen Läufen auf etwa 98,4 % begrenzt.
+- Nicht an echtem Echo validiert: Die einzige akustische Aufnahme verlor 21 % ihrer Samples im Aufnahmewerkzeug und konnte nur die Transkriptregel prüfen (0,0 bis 0,8 % Leak).
+- Eine Suchspanne von 32 Samples für die Verzögerung rastete auf einer Raumreflexion ein; 320 Samples behoben das (Echo-Dämpfung 19 dB statt 10 dB).
+- Zusätzliche Restecho-Unterdrücker senkten „Keep“ und brachten neben der Transkriptregel keinen Vorteil.
+- WebRTC AEC3 wurde nicht gebaut (hoher Aufwand, laut Tabelle nicht nötig, Patentlizenz nicht bestätigt). Apples Sprachverarbeitung wurde nicht untersucht.
 
 ### Echo-Rückstände bei Laptop-Lautsprechern (25. November 2026)
 

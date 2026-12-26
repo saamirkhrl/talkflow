@@ -1,5 +1,7 @@
 # Code-Signierung und Berechtigungen über Updates hinweg
 
+_Gekürzte Übersetzung. Maßgeblich ist die [englische Fassung](../signing.md)._
+
 Status: **Option B – Wiederverwendung des Zertifikats „TalkFlow Local Dev“**, gewählt vom Projektinhaber am 9. Oktober 2026 und aktiv ab Version 0.1.8. In diesem Repository befinden sich weder Zertifikate noch Schlüssel oder Geheimnisse, und es dürfen auch niemals welche hinzugefügt werden.
 
 Aktueller Stand:
@@ -52,6 +54,8 @@ Beste Nutzererfahrung. Kostet die Gebühr des Apple Developer Program (99 USD pr
 - Gatekeeper öffnet die App ohne die Warnung „nicht identifizierter Entwickler“.
 - Notarisierung erfordert Hardened Runtime und das Entitlement `com.apple.security.device.audio-input`.
 
+Plan (nicht ausgeführt):
+
 ```bash
 # Einmalig
 xcrun notarytool store-credentials talkflow-notary \
@@ -77,9 +81,12 @@ Kostenlos. Gleiche Wirkung auf Berechtigungen wie Option A; Gatekeeper warnt bei
 
 - DR: `identifier "com.samir.talkflow" and certificate leaf = H"<sha1 des Zertifikats>"`.
 - Das DR muss an den Zertifikats-Hash gepinnt bleiben (Standard), niemals an den Namen: Jeder kann ein selbstsigniertes Zertifikat mit beliebigem Namen erstellen und so talkflows Accessibility- und Input-Monitoring-Rechte erben.
-- **Der private Schlüssel ist der Schlüssel zu den Berechtigungen aller Nutzer.** Bewahre die `.p12`-Datei und ihr Passwort offline oder in einem Passwortmanager auf und committe sie niemals.
+- **Der private Schlüssel ist der Schlüssel zu den Berechtigungen aller Nutzer.** Wer ihn besitzt, kann eine App mit talkflows Bundle-ID signieren, die macOS als talkflow behandelt und die ohne Nachfrage Tastatureingaben mitliest und in andere Apps tippt. Bewahre die `.p12`-Datei und ihr Passwort offline oder in einem Passwortmanager auf; falls CI signiert, gehören beide als Actions-Secret in eine geschützte Umgebung. Committe sie niemals.
+
+Plan (nicht ausgeführt):
 
 ```bash
+# Einmalig: Zertifikat erstellen
 openssl req -x509 -newkey rsa:3072 -nodes -days 7300 \
     -keyout talkflow-release.key -out talkflow-release.crt \
     -subj "/CN=talkflow Release Signing" \
@@ -89,8 +96,15 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 7300 \
 openssl pkcs12 -export -legacy -inkey talkflow-release.key -in talkflow-release.crt \
     -name "talkflow Release Signing" -out talkflow-release.p12
 security import talkflow-release.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
-rm talkflow-release.key
-shasum -a 1 < <(openssl x509 -in talkflow-release.crt -outform der)
+rm talkflow-release.key   # nur die passwortgeschützte .p12 an einem sicheren Ort behalten
+shasum -a 1 < <(openssl x509 -in talkflow-release.crt -outform der)   # der Leaf-Hash
+
+# In release.sh, anstelle der Ad-hoc-codesign-Zeile
+IDENTITY="${TALKFLOW_RELEASE_IDENTITY:-talkflow Release Signing}"
+EXPECTED_DR='identifier "com.samir.talkflow" and certificate leaf = H"<leaf sha1>"'
+codesign --force --deep --sign "$IDENTITY" "$APP"
+ACTUAL_DR=$(codesign -dr - "$APP" 2>/dev/null | sed -n 's/^designated => //p')
+[ "$ACTUAL_DR" = "$EXPECTED_DR" ] || { echo "error: unexpected DR: $ACTUAL_DR" >&2; exit 1; }
 ```
 
 ## Option C: Ad-hoc-Signierung beibehalten
