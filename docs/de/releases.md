@@ -113,7 +113,7 @@ Release-Builds enthalten die URL des anonymen Installationszählers ([telemetry.
 
 Ab der Notizfunktion enthält die Mac-App einen zweiten Helper neben der Sprach-Engine: `Contents/Helpers/talkflow-diarize` ([notes.md](notes.md)). `release.sh` baut ihn mit `scripts/build-diarize-macos.sh` (nur `arm64`, Swift 6.2+) und signiert ihn mit dem Release-Zertifikat unter der Kennung `com.samir.talkflow.diarize`.
 
-Auf einem Intel-Mac oder mit Swift älter als 6.2 überspringt sich das Build-Skript ohne Fehler, und das Release erscheint ohne den Helper: Notizen funktionieren weiterhin, aber alle anderen Stimmen heißen dann „Everyone else“. Baue Releases daher auf Apple Silicon mit Swift 6.2 oder neuer und prüfe vor dem Veröffentlichen:
+Auf einem Intel-Mac oder mit Swift älter als 6.2 beendet sich das Build-Skript ohne Fehler und ohne Binary, und das Release erscheint ohne den Helper: Notizen funktionieren weiterhin, aber alle anderen Stimmen heißen dann „Everyone else“. Baue Releases daher auf Apple Silicon mit Swift 6.2 oder neuer und prüfe vor dem Veröffentlichen:
 
 ```bash
 ls .build/release-artifacts/talkflow.app/Contents/Helpers/   # whisper-server and talkflow-diarize
