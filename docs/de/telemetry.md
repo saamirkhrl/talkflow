@@ -1,5 +1,7 @@
 # Installationszähler
 
+_Gekürzte Übersetzung. Maßgeblich ist die [englische Fassung](../telemetry.md)._
+
 Das Einzige, was talkflow über sich selbst meldet: Beim ersten Start einer frischen Installation sendet die App eine einzelne leere Anfrage, und die Website erhöht eine einzelne Zahl in einer Datenbank um 1. Diese Zahl ist der Installationszähler.
 
 ## Was gezählt wird – und was nicht
@@ -97,6 +99,8 @@ Der Zähler ist anonym, daher kann jeder, der die URL kennt, ihn erhöhen. Die L
 - **Pro IP (Vercel WAF):** Damit im Code keine IP-Adressen verarbeitet werden müssen, greift stattdessen eine Firewall-Regel (`Project > Firewall > Configure > New Rule`):
   - If: Request Path equals `/api/install` und Method equals `POST`
   - Then: Rate Limit, fixed window, 60 Sekunden, 5 Anfragen, nach IP-Adresse, Aktion `Too Many Requests (429)`
+
+  Vercel zählt pro Region. Setze die Aktion zuerst für einige Tage auf `Log` und stelle sie danach auf 429 um.
 
   Oder über die CLI (zuerst mit `log` testen, dann auf `rate_limit` ändern):
 

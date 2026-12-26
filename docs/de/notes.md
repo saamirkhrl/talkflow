@@ -1,5 +1,7 @@
 # Besprechungsnotizen – Hinweise für Mitwirkende
 
+_Gekürzte Übersetzung. Maßgeblich ist die [englische Fassung](../notes.md)._
+
 „Notes“ ist ein Bereich im Fenster der Mac-App. Du klickst auf **Start recording**, sprichst und klickst anschließend auf **Stop and write notes**; talkflow erstellt daraufhin ein Transkript auf dem Mac und unterscheidet dabei die Stimmen. Zusammenfassung, Aufgaben und „Ask“ sind optional und verwenden deinen eigenen API-Schlüssel. „Notes“ ist derzeit nur auf dem Mac verfügbar; die Windows-App hat keine Notizfunktion. Die Messwerte hinter den Konstanten stehen in [notes-measurements.md](notes-measurements.md).
 
 ## Ablauf in der richtigen Reihenfolge
@@ -49,7 +51,7 @@ Die Zusammenfassungsanfrage liefert eine einzelne JSON-Antwort, die eine Seite i
 
 ## In dieser Version nicht enthalten
 
-Kein Live-Transkript, keine Windows-Notizfunktion, kein Kalender- oder automatischer Meeting-Erkennungszwang, kein Wiedererkennen von Stimmen über Meetings hinweg und kein lokales Modell für Zusammenfassungen. Es gibt keine eingebaute Einwilligungserinnerung für Aufnahmen: Die Information der anderen Teilnehmenden liegt in der Verantwortung des Nutzers und unterliegt den jeweiligen lokalen Gesetzen.
+Kein Live-Transkript, keine Windows-Notizfunktion, keine Kalenderanbindung und keine automatische Meeting-Erkennung, kein Wiedererkennen von Stimmen über Meetings hinweg und kein lokales Modell für Zusammenfassungen. Es gibt keine eingebaute Einwilligungserinnerung für Aufnahmen: Die Information der anderen Teilnehmenden liegt in der Verantwortung des Nutzers und unterliegt den jeweiligen lokalen Gesetzen.
 
 ## Selbsttests
 
@@ -69,7 +71,7 @@ Aus einem Build ausführen (`swift build`, dann `"$(swift build --show-bin-path)
 ## Debug-Daten (nur lokale Test-Builds)
 
 Eine versteckte Einstellung (standardmäßig aus, ohne Schalter in der App) behält vor dem Löschen eine Kopie des Audios und der Pipeline-Zahlen:
-`defaults write com.samir.talkflow notesKeepDebugData -bool true` (App beenden und neu öffnen), zum Beenden `defaults delete com.samir.talkflow notesKeepDebugData`. Jede Notiz legt dann `~/Library/Application Support/talkflow/debug-runs/<note id>/` an – ohne Transkripttext. Der normale Notizordner löscht sein Audio weiterhin wie gewohnt.
+`defaults write com.samir.talkflow notesKeepDebugData -bool true` (App beenden und neu öffnen), zum Beenden `defaults delete com.samir.talkflow notesKeepDebugData`. Jede Notiz legt dann `~/Library/Application Support/talkflow/debug-runs/<note id>/` mit beiden Audiospuren und den Pipeline-Daten an (kein Transkripttext). Der normale Notizordner löscht sein Audio weiterhin wie gewohnt; **diese Kopien bleiben erhalten, bis du sie von Hand löschst.**
 
 ## Lizenzen
 

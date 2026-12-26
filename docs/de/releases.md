@@ -1,5 +1,7 @@
 # Releases und Updates
 
+_Gekürzte Übersetzung. Maßgeblich ist die [englische Fassung](../releases.md)._
+
 Jedes talkflow-Release auf GitHub enthält eine kleine JSON-Datei, `talkflow-release.json`, die alle angehängten Builds mitsamt SHA-256-Prüfsumme und Dateigröße auflistet. Jede App (heute macOS und Windows, später Linux) prüft über eine einzige URL auf Updates:
 
 ```
@@ -105,11 +107,13 @@ Release-Builds enthalten die URL des anonymen Installationszählers ([telemetry.
 
 - **macOS:** `TALKFLOW_TELEMETRY_URL=https://<site>/api/install ./release.sh 0.2.0`. Muss eine einzelne `https://`-URL sein. Das Skript schreibt sie nur in die `Info.plist` der gebauten App (`TalkflowTelemetryURL`), niemals in `Packaging/Info.plist`.
 - **Windows:** Der `Windows`-Workflow übergibt das Repository-Secret `TALKFLOW_TELEMETRY_URL` ausschließlich bei veröffentlichten Releases als `-p:TalkflowTelemetryUrl`.
-- Ist die Variable nicht gesetzt, wird das Release genauso gebaut und sendet nichts.
+- Ist die Variable nicht gesetzt, wird das Release genauso gebaut und sendet nichts. Die Datenschutzerklärung muss den Zähler (mit Angabe dieser Version) beschreiben, bevor das erste Release mit der URL erscheint.
 
 ## Der Sprecher-Helper
 
 Ab der Notizfunktion enthält die Mac-App einen zweiten Helper neben der Sprach-Engine: `Contents/Helpers/talkflow-diarize` ([notes.md](notes.md)). `release.sh` baut ihn mit `scripts/build-diarize-macos.sh` (nur `arm64`, Swift 6.2+) und signiert ihn mit dem Release-Zertifikat unter der Kennung `com.samir.talkflow.diarize`.
+
+Auf einem Intel-Mac oder mit Swift älter als 6.2 überspringt sich das Build-Skript ohne Fehler, und das Release erscheint ohne den Helper: Notizen funktionieren weiterhin, aber alle anderen Stimmen heißen dann „Everyone else“. Baue Releases daher auf Apple Silicon mit Swift 6.2 oder neuer und prüfe vor dem Veröffentlichen:
 
 ```bash
 ls .build/release-artifacts/talkflow.app/Contents/Helpers/   # whisper-server and talkflow-diarize
